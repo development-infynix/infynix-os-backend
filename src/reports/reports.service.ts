@@ -14,11 +14,14 @@ import {
 import { FILES_DISK } from '../storage/storage.options.js';
 import { cleanFileName, reportFilesPrefix } from './report-files.js';
 import { isUniqueViolation } from '../db/errors.js';
+import { AccessService } from '../access/access.service.js';
 import { TenantDb, type TenantTx } from '../db/tenant-db.js';
 import type { Actor } from '../tenancy/tenancy.types.js';
 import {
   ReportsRepository,
   type ReportAttachment,
+  type ReportChange,
+  type ReportLog,
   type ReportsContext,
   type ReportView,
 } from './reports.repository.js';
@@ -39,11 +42,10 @@ const WEEKDAY_NAMES = [
   'Saturday',
 ];
 
-/** Owners and managers see everyone's reports; staff see their own. */
-const seesAll = (actor: Actor) =>
-  actor.user.role === 'owner' || actor.user.role === 'manager';
 /** Only owners edit others' reports, add remarks and change settings. */
 const isOwner = (actor: Actor) => actor.user.role === 'owner';
+/** Whose reports a viewer sees: everyone's, their own plus staff members', or their own. */
+type ReportScope = 'all' | 'staff' | 'own';
 
 /**
  * IANA names only ("Region/City" or UTC): Postgres reads abbreviations like
@@ -159,20 +161,38 @@ export class ReportsService {
     private readonly tenantDb: TenantDb,
     private readonly reports: ReportsRepository,
     @InjectDisk(FILES_DISK) private readonly files: StorageDisk,
+    private readonly access: AccessService,
   ) {}
+
+  /**
+   * Whose reports someone sees (docs/role-permissions.md): the Owner, all;
+   * a role with Reports › View staff reports (Manager), their own plus staff
+   * members'; everyone else, their own.
+   */
+  private async scope(actor: Actor): Promise<ReportScope> {
+    if (isOwner(actor)) return 'all';
+    const keys = await this.access.keysFor(actor.user);
+    return keys.includes('reports.view_staff') ? 'staff' : 'own';
+  }
+
+  /** The repository filters for a scope, plus the person filter where it applies. */
+  private filters(actor: Actor, scope: ReportScope, userId?: string) {
+    if (scope === 'own') return { createdBy: actor.user.id };
+    return { createdBy: userId, ownAndStaffOf: scope === 'staff' ? actor.user.id : undefined };
+  }
 
   async list(
     actor: Actor,
     opts: { page: number; pageSize: number; date?: string; userId?: string },
   ) {
-    // Staff always see only their own; a userId they send is ignored.
-    const createdBy = seesAll(actor) ? opts.userId : actor.user.id;
+    // Own scope ignores a userId; staff scope can't reach past itself with one.
+    const filters = this.filters(actor, await this.scope(actor), opts.userId);
     const { items, total } = await this.tenantDb.run(actor.tenant.id, (tx) =>
       this.reports.page(tx, {
         page: opts.page,
         pageSize: opts.pageSize,
         reportDate: opts.date,
-        createdBy,
+        ...filters,
       }),
     );
     return {
@@ -200,12 +220,12 @@ export class ReportsService {
       throw new BadRequestException(
         'A calendar range can cover at most 62 days.',
       );
-    const createdBy = seesAll(actor) ? opts.userId : actor.user.id;
+    const filters = this.filters(actor, await this.scope(actor), opts.userId);
     const items = await this.tenantDb.run(actor.tenant.id, (tx) =>
       this.reports.daySummaries(tx, {
+        ...filters,
         from: opts.from,
         to: opts.to,
-        createdBy,
         me: actor.user.id,
       }),
     );
@@ -213,10 +233,11 @@ export class ReportsService {
   }
 
   async findOne(id: string, actor: Actor): Promise<PublicReport> {
-    const report = await this.tenantDb.run(actor.tenant.id, (tx) =>
-      this.reports.find(tx, id),
-    );
-    return this.toPublic(this.visible(report, id, actor));
+    const [scope, report] = await Promise.all([
+      this.scope(actor),
+      this.tenantDb.run(actor.tenant.id, (tx) => this.reports.find(tx, id)),
+    ]);
+    return this.toPublic(this.visible(report, id, actor, scope));
   }
 
   async create(dto: CreateReportDto, actor: Actor): Promise<PublicReport> {
@@ -257,12 +278,14 @@ export class ReportsService {
         ? undefined
         : await this.requestedAttachment(dto, actor, id);
     let replacedFileKey: string | null = null;
+    const scope = await this.scope(actor);
     const updated = await this.tenantDb.run(actor.tenant.id, async (tx) => {
       const existing = this.assertCanChange(
         await this.reports.find(tx, id),
         id,
         actor,
         'edit',
+        scope,
       );
       // Date rules apply when the date moves; a report already on a new off day stays editable.
       if (dto.reportDate !== existing.reportDate) {
@@ -275,16 +298,17 @@ export class ReportsService {
         requested === undefined ? existing.attachment : requested;
       const before = attachmentIdentity(existing.attachment);
       const after = attachmentIdentity(attachment);
-      const edited =
-        dto.reportDate !== existing.reportDate ||
-        JSON.stringify(reportItems) !== JSON.stringify(existing.reports) ||
-        before !== after;
+      const changes: ReportChange[] = [];
+      if (dto.reportDate !== existing.reportDate) changes.push('date');
+      if (JSON.stringify(reportItems) !== JSON.stringify(existing.reports)) changes.push('works');
+      if (before !== after) changes.push('attachment');
       try {
         const row = await this.reports.update(
           tx,
           id,
           { reportDate: dto.reportDate, reportItems, attachment },
-          edited,
+          changes,
+          actor.user.id,
         );
         if (!row) throw new NotFoundException(`Report ${id} not found.`);
         if (existing.attachment?.type === 'file' && before !== after) {
@@ -306,14 +330,35 @@ export class ReportsService {
     remarks: string | null | undefined,
     actor: Actor,
   ): Promise<PublicReport> {
-    if (!isOwner(actor))
-      throw new ForbiddenException('Only the owner can add remarks.');
+    // The Owner remarks on any report; a role with View and review staff
+    // reports (Manager) on staff members' reports only.
+    const scope = await this.scope(actor);
+    if (scope === 'own')
+      throw new ForbiddenException('Your role can’t add remarks.');
     const next = remarks?.trim() || null;
-    const updated = await this.tenantDb.run(actor.tenant.id, (tx) =>
-      this.reports.updateRemarks(tx, id, next),
-    );
+    const updated = await this.tenantDb.run(actor.tenant.id, async (tx) => {
+      if (scope === 'staff') {
+        const report = this.visible(await this.reports.find(tx, id), id, actor, scope);
+        if (report.createdByRole !== 'staff')
+          throw new ForbiddenException('You can add remarks to staff members’ reports only.');
+      }
+      return this.reports.updateRemarks(tx, id, next, actor.user.id);
+    });
     if (!updated) throw new NotFoundException(`Report ${id} not found.`);
     return this.toPublic(updated);
+  }
+
+  /** A report's history for the Logs tab: whoever can see the report sees its logs. */
+  async logs(id: string, actor: Actor): Promise<{ items: ReportLog[] }> {
+    const [scope, found] = await Promise.all([
+      this.scope(actor),
+      this.tenantDb.run(actor.tenant.id, async (tx) => {
+        const report = await this.reports.find(tx, id);
+        return { report, items: report ? await this.reports.logs(tx, id) : [] };
+      }),
+    ]);
+    this.visible(found.report, id, actor, scope);
+    return { items: found.items };
   }
 
   async remove(id: string, actor: Actor): Promise<void> {
@@ -324,12 +369,8 @@ export class ReportsService {
       const deleted = await this.reports.remove(tx, id, guard);
       if (deleted) return deleted;
       // Nothing deleted: look the report up only now, to say why.
-      this.assertCanChange(
-        await this.reports.find(tx, id),
-        id,
-        actor,
-        'delete',
-      );
+      const [scope, report] = await Promise.all([this.scope(actor), this.reports.find(tx, id)]);
+      this.assertCanChange(report, id, actor, 'delete', scope);
       throw new ForbiddenException(this.windowMessage());
     });
     if (removed.fileKey) this.deleteStoredFile(removed.fileKey);
@@ -342,9 +383,9 @@ export class ReportsService {
   }
 
   async updateSettings(dto: UpdateReportSettingsDto, actor: Actor) {
-    if (!isOwner(actor))
+    if (!isOwner(actor) && !(await this.access.keysFor(actor.user)).includes('reports.settings'))
       throw new ForbiddenException(
-        'Only the owner can change Reports settings.',
+        'Your role can’t change Reports settings.',
       );
     if (!isTimezone(dto.timezone)) {
       throw new BadRequestException(
@@ -366,17 +407,21 @@ export class ReportsService {
     });
   }
 
-  /** People for the person filter: owners and managers only. */
+  /** People for the person filter: the Owner (everyone), or a manager with View staff reports (themselves and staff). */
   async people(
     actor: Actor,
     opts: { query: string; limit: number; selected?: string },
   ) {
-    if (!seesAll(actor))
+    const scope = await this.scope(actor);
+    if (scope === 'own')
       throw new ForbiddenException(
-        'Only owners and managers can filter by person.',
+        'Your role can only see your own reports.',
       );
     const items = await this.tenantDb.run(actor.tenant.id, (tx) =>
-      this.reports.people(tx, opts),
+      this.reports.people(tx, {
+        ...opts,
+        ownAndStaffOf: scope === 'staff' ? actor.user.id : undefined,
+      }),
     );
     return { items };
   }
@@ -471,13 +516,17 @@ export class ReportsService {
     };
   }
 
-  /** Staff can't tell someone else's report from a missing one. */
+  /** A report outside your scope looks the same as a missing one (404). */
   private visible(
     report: ReportView | null,
     id: string,
     actor: Actor,
+    scope: ReportScope,
   ): ReportView {
-    if (!report || (!seesAll(actor) && report.createdBy !== actor.user.id)) {
+    const mine = report?.createdBy === actor.user.id;
+    const seen =
+      scope === 'all' || mine || (scope === 'staff' && report?.createdByRole === 'staff');
+    if (!report || !seen) {
       throw new NotFoundException(`Report ${id} not found.`);
     }
     return report;
@@ -489,8 +538,9 @@ export class ReportsService {
     id: string,
     actor: Actor,
     verb: 'edit' | 'delete',
+    scope: ReportScope,
   ): ReportView {
-    const found = this.visible(report, id, actor);
+    const found = this.visible(report, id, actor, scope);
     if (isOwner(actor)) return found;
     if (found.createdBy !== actor.user.id)
       throw new ForbiddenException(`You can only ${verb} your own reports.`);

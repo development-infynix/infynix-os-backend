@@ -1,15 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { sql, type SQL } from 'drizzle-orm';
 import {
-  accessItems,
   crmDeals,
   crmPipelines,
   crmPipelineUsers,
-  userAccess,
   users,
   type CrmAssignmentRule,
 } from '../db/schema.js';
 import type { TenantTx } from '../db/tenant-db.js';
+import { roleHasKey } from '../access/permissions.js';
 
 /** Deals per bulk-tool request (see docs/performance.md). */
 export const ASSIGNMENT_CHUNK = 500;
@@ -62,22 +61,14 @@ const eligibleOwners = (pipelineId: SQL) => sql`
    where pu.pipeline_id = ${pipelineId}
      and u.is_active
      and u.role <> 'owner'
-     and exists (
-       select 1 from ${userAccess} ua
-         join ${accessItems} ai on ai.id = ua.access_item_id
-        where ua.user_id = u.id and ai.key = 'crm' and ai.is_active
-     )
+     and ${roleHasKey(sql`u`, 'crm')}
 `;
 
 /** The same test for one person, by user id (no access-list condition). */
 const canUseCrm = (userAlias: SQL) => sql`
   ${userAlias}.is_active
   and ${userAlias}.role <> 'owner'
-  and exists (
-    select 1 from ${userAccess} ua
-      join ${accessItems} ai on ai.id = ua.access_item_id
-     where ua.user_id = ${userAlias}.id and ai.key = 'crm' and ai.is_active
-  )
+  and ${roleHasKey(userAlias, 'crm')}
 `;
 
 const uuidArray = (ids: string[]) =>

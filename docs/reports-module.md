@@ -10,6 +10,8 @@ The UI calls report items "works" ("3 works"), never "points". The API field is 
 
 ## Who can do what
 
+> **Since 22 Dec 2026** the Manager/Staff columns below are the defaults of role permissions: Post reports, View and review staff reports (Manager only: their own plus staff members' reports, never the Owner's or other managers', and remarks on staff members' reports) and Reports settings are set per role in Admin › Users › Roles ([role-permissions.md](role-permissions.md)). The Owner column is fixed.
+
 | | Owner | Manager | Staff |
 |---|---|---|---|
 | Use Reports | always | with the `reports` menu grant | with the `reports` menu grant |
@@ -141,3 +143,11 @@ Tested against the real database in `test/reports.e2e-spec.ts` (8 cases, includi
 - Missing-report reminders and remark notifications (needs a notifications module).
 - A cleanup job for uploads that were never attached.
 - "Next" (plan for tomorrow) and "Blockers" fields, seen in other daily-report tools.
+
+## Logs (22 Dec 2026)
+
+Each report has a history in `report_logs` (migration `20261222122311_report_logs`): **submitted**, **edited** (with what changed: date, works, file), **remarked** (with the text) and **remarks cleared**, each with who and when. A line is written in the same statement as the change (CTEs in `reports.repository.ts`), so it adds no round trip; remarks are logged only when they actually change. Reports filed before logs were kept got their submit time, last edit (no actor or changes) and current remarks (no actor) backfilled.
+
+- `GET /reports/:id/logs` → `{ items: [{ id, action, details, actorId, actorName, at }] }`, oldest first. Same visibility as the report: the Owner all, a manager with View and review staff reports their own and staff members', everyone else their own; otherwise 404.
+- Drawer: the header holds **Report** and **Logs** tabs (view mode only); "Daily report" and the date sit at the top of the content. Logs is a timeline with the remark text quoted.
+- Report cards no longer show "Remarks added"; the Logs tab records it.

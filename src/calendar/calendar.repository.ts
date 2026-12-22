@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { sql, type SQL } from 'drizzle-orm';
 import type { TenantTx } from '../db/tenant-db.js';
+import { roleHasKey } from '../access/permissions.js';
 import type { CalendarEventType, TaskPriority, TaskStatus } from '../db/schema.js';
 import { DEFAULT_REPORTS_TIMEZONE } from '../reports/reports.repository.js';
 
@@ -105,16 +106,9 @@ const uuidArray = (ids: readonly string[]) =>
 
 /**
  * Who can be invited, and who the people picker offers: active people in the
- * company who can open the Calendar (the owner, or a `calendar` grant).
+ * company who can open the Calendar (the owner, or a role with the `calendar` menu).
  */
-const canOpenCalendar = (user: SQL) => sql`(
-  ${user}.role = 'owner'
-  or exists (
-    select 1 from user_access ua
-      join access_items ai on ai.id = ua.access_item_id
-     where ua.user_id = ${user}.id and ai.key = 'calendar' and ai.is_active
-  )
-)`;
+const canOpenCalendar = (user: SQL) => roleHasKey(user, 'calendar');
 
 /**
  * The one visibility rule (decision C3): announcements, and meetings that are

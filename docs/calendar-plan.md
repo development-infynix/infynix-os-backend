@@ -19,7 +19,7 @@ What is built and how it works is in **[calendar-module.md](calendar-module.md)*
 
 | # | Decision |
 |---|---|
-| C1 | **Announcements are created** by the owner and managers. Staff only read them. |
+| C1 | ~~**Announcements are created** by the owner and managers. Staff only read them.~~ **Superseded 22 Dec 2026:** who may create tasks, meetings and announcements is set per role in Admin › Users › Roles (`calendar.task`, `calendar.meeting`, `calendar.announcement`; [role-permissions.md](role-permissions.md)). Defaults keep C1: Manager posts announcements, Staff doesn't. |
 | C1a | **Announcements and meetings can't start in the past** (2026-11-26): created or moved only to a start at or after the current minute. The same goes for task dates: deadlines, hold ends and proposed deadlines must be in the future. |
 | C2 | **Announcements are managed** (edit, cancel, delete) by their creator and the owner. |
 | C3 | **Meetings:** anyone with the Calendar menu can create one. The creator manages their own, and the **owner has every right the creator has, on every meeting**: sees private meetings in full (invited or not), edits, cancels, deletes, changes open/private. Otherwise a **private** meeting is visible only to its creator and invitees; an **open** one to everyone. Managers, staff and invitees only view others' meetings. Invitees exist only for private meetings. (Revised twice on 2026-11-24; an "owner sees only an outline" version was built and dropped.) |

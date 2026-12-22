@@ -23,7 +23,7 @@ import {
   crmPipelineUsers,
   crmPipelines,
   tenants,
-  userAccess,
+  roleAccess,
   users,
 } from '../src/db/schema.js';
 import { TenantDb } from '../src/db/tenant-db.js';
@@ -43,7 +43,11 @@ describe('CRM deal assignment', { timeout: 60_000 }, () => {
   let tenantId: string;
   let pipelineId: string;
   let stageId: string;
-  /** People by name: owner, manager, staff a/b/c, n (no CRM grant), i (inactive). */
+  /**
+   * People by name: owner, manager, a/b/c, n (no CRM), i (inactive). Access is
+   * per role, so everyone who can use the CRM is a manager (the Manager role
+   * has the CRM) and n is staff (the Staff role doesn't).
+   */
   const person: Record<string, { id: string; actor: Actor }> = {};
   let clientSeq = 0;
 
@@ -86,13 +90,12 @@ describe('CRM deal assignment', { timeout: 60_000 }, () => {
     };
     await make('owner', 'owner');
     await make('manager', 'manager');
-    for (const name of ['a', 'b', 'c', 'n']) await make(name, 'staff');
-    await make('i', 'staff', false);
+    for (const name of ['a', 'b', 'c']) await make(name, 'manager');
+    await make('n', 'staff');
+    await make('i', 'manager', false);
 
     const [crmItem] = await db.select({ id: accessItems.id }).from(accessItems).where(eq(accessItems.key, 'crm'));
-    await db.insert(userAccess).values(
-      ['manager', 'a', 'b', 'c', 'i'].map((name) => ({ tenantId, userId: person[name].id, accessItemId: crmItem.id })),
-    );
+    await db.insert(roleAccess).values({ tenantId, role: 'manager', accessItemId: crmItem.id });
 
     [{ id: pipelineId }] = await db
       .insert(crmPipelines)

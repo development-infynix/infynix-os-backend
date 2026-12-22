@@ -37,7 +37,7 @@ export class ClientsController {
 
   /** Every client id from one import. Declared before `:id` so "ids" isn't read as an id. */
   @Get('ids')
-  @Can(ClientPolicy, 'use')
+  @Can(ClientPolicy, 'importOrAddDeals')
   async ids(@CurrentActor() actor: Actor, @Query() query: ClientIdsQuery) {
     return { ids: await this.clients.idsForImport(actor, query.importId) };
   }
@@ -50,19 +50,19 @@ export class ClientsController {
 
   /** One chunk of an import, at most 100 rows per request. */
   @Post('import')
-  @Can(ClientPolicy, 'use')
+  @Can(ClientPolicy, 'importOrAddDeals')
   importChunk(@CurrentActor() actor: Actor, @Body() dto: ImportClientsDto) {
     return this.clients.importChunk(actor, dto);
   }
 
   @Post()
-  @Can(ClientPolicy, 'use')
+  @Can(ClientPolicy, 'add')
   create(@CurrentActor() actor: Actor, @Body() dto: CreateClientDto) {
     return this.clients.create(actor, dto);
   }
 
   @Patch(':id')
-  @Can(ClientPolicy, 'use')
+  @Can(ClientPolicy, 'delete')
   update(
     @CurrentActor() actor: Actor,
     @Param('id', ParseUUIDPipe) id: string,
@@ -73,14 +73,14 @@ export class ClientsController {
 
   /** Chunked delete of selected clients; import counts are adjusted too. */
   @Delete()
-  @Can(ClientPolicy, 'use')
+  @Can(ClientPolicy, 'deleteSelected')
   removeMany(@CurrentActor() actor: Actor, @Body() dto: DeleteClientsDto) {
     return this.clients.removeMany(actor, dto);
   }
 
   @Delete(':id')
   @HttpCode(204)
-  @Can(ClientPolicy, 'use')
+  @Can(ClientPolicy, 'delete')
   async remove(@CurrentActor() actor: Actor, @Param('id', ParseUUIDPipe) id: string) {
     await this.clients.remove(actor, id);
   }

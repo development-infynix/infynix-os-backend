@@ -1,0 +1,392 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "75dc88d8-3f29-4795-a246-28fd343b4d74",
+  "prevIds": [
+    "9f52cd15-b0f7-4731-a15f-8d531cecf06e"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "report_logs"
+      ],
+      "writes": [
+        "s|tbl|public.report_logs",
+        "n|tbl|public.report_logs",
+        "e|tbl|public.report_logs",
+        "n|rel|public.report_logs",
+        "n|type|public.report_logs",
+        "n|rel|public.report_logs_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "report_logs",
+        "report_logs_report_created_idx"
+      ],
+      "writes": [
+        "s|idx|public.report_logs_report_created_idx",
+        "n|idx|public.report_logs_report_created_idx",
+        "e|idx|public.report_logs_report_created_idx",
+        "n|rel|public.report_logs_report_created_idx"
+      ],
+      "reads": [
+        "n|tbl|public.report_logs",
+        "n|sch|public",
+        "n|col|public.report_logs.report_id",
+        "n|col|public.report_logs.created_at"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "report_logs"
+      ],
+      "writes": [
+        "s|fk|public.report_logs.report_logs_tenant_id_tenants_id_fkey",
+        "n|fk|public.report_logs.report_logs_tenant_id_tenants_id_fkey",
+        "e|fk|public.report_logs.report_logs_tenant_id_tenants_id_fkey",
+        "n|con|public.report_logs.report_logs_tenant_id_tenants_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.report_logs",
+        "n|sch|public",
+        "n|tbl|public.tenants",
+        "n|sch|public",
+        "n|col|public.report_logs.tenant_id",
+        "n|col|public.tenants.id",
+        "e|uniqueness|public.tenants.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "report_logs"
+      ],
+      "writes": [
+        "s|fk|public.report_logs.report_logs_report_id_reports_id_fkey",
+        "n|fk|public.report_logs.report_logs_report_id_reports_id_fkey",
+        "e|fk|public.report_logs.report_logs_report_id_reports_id_fkey",
+        "n|con|public.report_logs.report_logs_report_id_reports_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.report_logs",
+        "n|sch|public",
+        "n|tbl|public.reports",
+        "n|sch|public",
+        "n|col|public.report_logs.report_id",
+        "n|col|public.reports.id",
+        "e|uniqueness|public.reports.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "report_logs"
+      ],
+      "writes": [
+        "s|fk|public.report_logs.report_logs_actor_id_users_id_fkey",
+        "n|fk|public.report_logs.report_logs_actor_id_users_id_fkey",
+        "e|fk|public.report_logs.report_logs_actor_id_users_id_fkey",
+        "n|con|public.report_logs.report_logs_actor_id_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.report_logs",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.report_logs.actor_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "report_logs"
+      ],
+      "writes": [
+        "s|pol|public.report_logs.tenant_isolation",
+        "n|pol|public.report_logs.tenant_isolation",
+        "e|pol|public.report_logs.tenant_isolation"
+      ],
+      "reads": [
+        "n|tbl|public.report_logs",
+        "n|sch|public",
+        "n|role|infynix_tenant",
+        "e|rls|public.report_logs"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "report_logs",
+        "isRlsEnabled": true,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "report_logs",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "gen_random_uuid()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "report_logs",
+        "name": "tenant_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "report_logs",
+        "name": "report_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "report_logs",
+        "name": "action",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "report_logs",
+        "name": "actor_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "report_logs",
+        "name": "details",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'{}'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "report_logs",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "report_logs",
+        "name": "report_logs_report_created_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "report_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "created_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "report_logs",
+        "name": "report_logs_tenant_id_tenants_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "tenant_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "tenants",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "report_logs",
+        "name": "report_logs_report_id_reports_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "report_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "reports",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "report_logs",
+        "name": "report_logs_actor_id_users_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "actor_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "report_logs",
+        "name": "report_logs_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "report_logs",
+        "name": "report_logs_action_valid",
+        "value": "\"action\" IN ('submitted', 'edited', 'remarked', 'remarks_cleared')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "report_logs",
+        "name": "tenant_isolation",
+        "as": "PERMISSIVE",
+        "for": "ALL",
+        "roles": [
+          "infynix_tenant"
+        ],
+        "using": "\"report_logs\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), ''))::uuid",
+        "withCheck": "\"report_logs\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), ''))::uuid",
+        "entityType": "policies"
+      }
+    }
+  ]
+}

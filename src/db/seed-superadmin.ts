@@ -12,6 +12,7 @@ import { PasswordHasher } from '@nestjs/authentication';
 import { eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
+import { seedRoleDefaults } from '../access/permissions.js';
 import { describePasswordProblems, passwordProblems } from '../auth/password-policy.js';
 import { loadEnv } from './load-env.js';
 import { pgPoolConfig } from './pg-config.js';
@@ -49,6 +50,7 @@ try {
     const passwordHash = await new PasswordHasher().hash(password);
     await db.transaction(async (tx) => {
       const [tenant] = await tx.insert(tenants).values({ name: companyName }).returning({ id: tenants.id });
+      await tx.execute(seedRoleDefaults(tenant.id));
       const [owner] = await tx
         .insert(users)
         .values({

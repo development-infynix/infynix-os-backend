@@ -26,6 +26,8 @@ export interface ReportView {
   reports: string[];
   createdBy: string | null;
   createdByName: string | null;
+  /** The author's role now; null once they're deleted. Decides who may see it. */
+  createdByRole: 'owner' | 'manager' | 'staff' | null;
   submittedAt: string;
   updatedAt: string;
   editedAt: string | null;
@@ -33,6 +35,21 @@ export interface ReportView {
   remarks: string | null;
   /** Submitted after the due time on the day it covers (company timezone). */
   late: boolean;
+}
+
+/** What an edit changed, for its log line. */
+export type ReportChange = 'date' | 'works' | 'attachment';
+
+/** One line of a report's history (the drawer's Logs tab). */
+export interface ReportLog {
+  id: string;
+  action: 'submitted' | 'edited' | 'remarked' | 'remarks_cleared';
+  /** edited: { changes?: ReportChange[] }; remarked: { remarks: string }. Older edits have no changes. */
+  details: { changes?: ReportChange[]; remarks?: string };
+  actorId: string | null;
+  /** The actor's name now; null when deleted or not recorded (history from before logs). */
+  actorName: string | null;
+  at: string;
 }
 
 /** The company's Reports settings, plus "today" as the caller sees it. */
@@ -98,6 +115,7 @@ const reportColumns = sql`
   r.report_items as "reports",
   r.created_by as "createdBy",
   u.full_name as "createdByName",
+  u.role::text as "createdByRole",
   ${iso(sql`r.submitted_at`)} as "submittedAt",
   ${iso(sql`r.updated_at`)} as "updatedAt",
   ${iso(sql`r.edited_at`)} as "editedAt",
@@ -109,6 +127,10 @@ const reportColumns = sql`
   r.attachment_content_type as "attachmentContentType",
   r.remarks,
   ${lateExpr} as late`;
+
+/** The viewer's own reports plus those whose author is staff. Works without the users join. */
+const ownAndStaff = (viewerId: string) => sql`(r.created_by = ${viewerId}::uuid or exists (
+  select 1 from users a where a.id = r.created_by and a.role = 'staff'))`;
 
 const reportJoins = sql`
   left join users u on u.id = r.created_by
@@ -160,9 +182,12 @@ export class ReportsRepository {
       pageSize: number;
       reportDate?: string;
       createdBy?: string;
+      /** A manager with View staff reports: only their own and staff members' reports. */
+      ownAndStaffOf?: string;
     },
   ): Promise<{ items: ReportView[]; total: number }> {
     const conditions: SQL[] = [];
+    if (opts.ownAndStaffOf) conditions.push(ownAndStaff(opts.ownAndStaffOf));
     if (opts.reportDate)
       conditions.push(sql`r.report_date = ${opts.reportDate}::date`);
     if (opts.createdBy)
@@ -198,11 +223,15 @@ export class ReportsRepository {
    */
   async daySummaries(
     tx: TenantTx,
-    opts: { from: string; to: string; createdBy?: string; me: string },
+    opts: { from: string; to: string; createdBy?: string; me: string; ownAndStaffOf?: string },
   ): Promise<ReportDaySummary[]> {
-    const byPerson = opts.createdBy
-      ? sql`and r.created_by = ${opts.createdBy}::uuid`
-      : sql``;
+    const byPerson = sql.join(
+      [
+        opts.createdBy ? sql`and r.created_by = ${opts.createdBy}::uuid` : sql``,
+        opts.ownAndStaffOf ? sql`and ${ownAndStaff(opts.ownAndStaffOf)}` : sql``,
+      ],
+      sql` `,
+    );
     const result = await tx.execute<ReportDaySummary>(sql`
       select r.report_date::text as date,
              count(*)::int as count,
@@ -267,18 +296,27 @@ export class ReportsRepository {
           ${a.contentType}
         )
         returning *
+      ),
+      logged as (
+        insert into report_logs (tenant_id, report_id, action, actor_id)
+        select tenant_id, id, 'submitted', created_by from r
       )
       select ${reportColumns} from r ${reportJoins}`);
     return toView(result.rows[0]);
   }
 
-  /** Replaces the content; `edited` stamps edited_at in the same statement. */
+  /**
+   * Replaces the content. A real change (`changes` not empty) stamps edited_at
+   * and writes an "edited" log line, in the same statement.
+   */
   async update(
     tx: TenantTx,
     id: string,
     content: ReportContent,
-    edited: boolean,
+    changes: ReportChange[],
+    actorId: string,
   ): Promise<ReportView | null> {
+    const edited = changes.length > 0;
     const a = attachmentValues(content.attachment);
     const result = await tx.execute<ReportRow>(sql`
       with r as (
@@ -295,24 +333,55 @@ export class ReportsRepository {
                edited_at = case when ${edited} then now() else edited_at end
          where id = ${id}::uuid
         returning *
+      ),
+      logged as (
+        insert into report_logs (tenant_id, report_id, action, actor_id, details)
+        select tenant_id, id, 'edited', ${actorId}::uuid, jsonb_build_object('changes', ${JSON.stringify(changes)}::jsonb)
+          from r where ${edited}
       )
       select ${reportColumns} from r ${reportJoins}`);
     return result.rows[0] ? toView(result.rows[0]) : null;
   }
 
+  /** Sets the remarks and logs it when they actually change, in one statement. */
   async updateRemarks(
     tx: TenantTx,
     id: string,
     remarks: string | null,
+    actorId: string,
   ): Promise<ReportView | null> {
     const result = await tx.execute<ReportRow>(sql`
-      with r as (
+      with old as (
+        select remarks from reports where id = ${id}::uuid
+      ),
+      r as (
         update reports set remarks = ${remarks}, updated_at = now()
          where id = ${id}::uuid
         returning *
+      ),
+      logged as (
+        insert into report_logs (tenant_id, report_id, action, actor_id, details)
+        select r.tenant_id, r.id,
+               case when r.remarks is null then 'remarks_cleared' else 'remarked' end,
+               ${actorId}::uuid,
+               case when r.remarks is null then '{}'::jsonb else jsonb_build_object('remarks', r.remarks) end
+          from r, old
+         where old.remarks is distinct from r.remarks
       )
       select ${reportColumns} from r ${reportJoins}`);
     return result.rows[0] ? toView(result.rows[0]) : null;
+  }
+
+  /** A report's history, oldest first, with each actor's current name. */
+  async logs(tx: TenantTx, reportId: string): Promise<ReportLog[]> {
+    const result = await tx.execute<ReportLog>(sql`
+      select l.id, l.action, l.details, l.actor_id as "actorId", u.full_name as "actorName",
+             ${iso(sql`l.created_at`)} as "at"
+        from report_logs l
+        left join users u on u.id = l.actor_id
+       where l.report_id = ${reportId}::uuid
+       order by l.created_at, l.id`);
+    return result.rows;
   }
 
   /**
@@ -361,8 +430,12 @@ export class ReportsRepository {
    */
   async people(
     tx: TenantTx,
-    opts: { query: string; limit: number; selected?: string },
+    opts: { query: string; limit: number; selected?: string; ownAndStaffOf?: string },
   ): Promise<ReportPerson[]> {
+    // A manager picks only from themselves and staff.
+    const allowed = opts.ownAndStaffOf
+      ? sql`and (u.id = ${opts.ownAndStaffOf}::uuid or u.role = 'staff')`
+      : sql``;
     // Escape LIKE's wildcards (and its escape character) so they match literally.
     const term = opts.query.replace(/[\\%_]/g, (ch) => `\\${ch}`);
     const match = term
@@ -378,8 +451,8 @@ export class ReportsRepository {
     const result = await tx.execute<ReportPerson>(sql`
       select u.id, u.full_name as "fullName", u.is_active as "isActive"
         from users u
-       where ((u.is_active or exists (select 1 from reports r where r.created_by = u.id)) ${match})
-             ${selected}
+       where (((u.is_active or exists (select 1 from reports r where r.created_by = u.id)) ${match})
+             ${selected}) ${allowed}
        order by ${selectedFirst}
                 case when u.full_name ilike ${`${term}%`} then 0 else 1 end,
                 u.is_active desc, lower(u.full_name), u.id

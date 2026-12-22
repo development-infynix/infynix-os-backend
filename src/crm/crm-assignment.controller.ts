@@ -23,49 +23,49 @@ export class CrmAssignmentController {
   constructor(private readonly assignment: CrmAssignmentService) {}
 
   @Get('pipelines/:id/assignment')
-  @Can(CrmPolicy, 'use')
+  @Can(CrmPolicy, 'assign')
   overview(@CurrentActor() actor: Actor, @Param('id', ParseUUIDPipe) id: string) {
     return this.assignment.overview(actor, id);
   }
 
   @Put('pipelines/:id/assignment-rule')
-  @Can(CrmPolicy, 'manage')
+  @Can(CrmPolicy, 'assign')
   setRule(@CurrentActor() actor: Actor, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AssignmentRuleDto) {
     return this.assignment.setRule(actor, id, dto);
   }
 
   @Post('pipelines/:id/assignments/share')
-  @Can(CrmPolicy, 'manage')
+  @Can(CrmPolicy, 'assign')
   distribute(@CurrentActor() actor: Actor, @Param('id', ParseUUIDPipe) id: string, @Body() dto: DistributeDto) {
     return this.assignment.distribute(actor, id, dto);
   }
 
   @Post('pipelines/:id/assignments/unassign')
-  @Can(CrmPolicy, 'manage')
+  @Can(CrmPolicy, 'assign')
   unassign(@CurrentActor() actor: Actor, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UnassignDto) {
     return this.assignment.unassign(actor, id, dto);
   }
 
   @Post('pipelines/:id/assignments/transfer')
-  @Can(CrmPolicy, 'manage')
+  @Can(CrmPolicy, 'assign')
   transfer(@CurrentActor() actor: Actor, @Param('id', ParseUUIDPipe) id: string, @Body() dto: TransferDto) {
     return this.assignment.transfer(actor, id, dto);
   }
 
   @Get('pipelines/:id/users')
-  @Can(CrmPolicy, 'manage')
+  @Can(CrmPolicy, 'assign')
   accessList(@CurrentActor() actor: Actor, @Param('id', ParseUUIDPipe) id: string) {
     return this.assignment.accessList(actor, id);
   }
 
   @Put('pipelines/:id/users')
-  @Can(CrmPolicy, 'manage')
+  @Can(CrmPolicy, 'assign')
   saveAccessList(@CurrentActor() actor: Actor, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AccessListDto) {
     return this.assignment.saveAccessList(actor, id, dto);
   }
 
   @Patch('deals/:id/owner')
-  @Can(CrmPolicy, 'manage')
+  @Can(CrmPolicy, 'assign')
   setDealOwner(@CurrentActor() actor: Actor, @Param('id', ParseUUIDPipe) id: string, @Body() dto: DealOwnerDto) {
     return this.assignment.setDealOwner(actor, id, dto.ownerId ?? null);
   }

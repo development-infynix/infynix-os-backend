@@ -104,7 +104,7 @@ One person, one client record **per company**. Two clients are the same person w
 Routes are under `/api/v1/clients` and `/api/v1/client-imports`, all guarded by `ClientPolicy.use`:
 
 - Owners always pass.
-- Managers and staff pass only when their session grants include the `clients` menu key.
+- Managers and staff pass only when their role holds the `clients` menu key. Adding a client with the form (`POST /clients`) also needs `clients.add`; the Imports area (the Imports tab, reading and creating imports, `GET /clients/ids`) needs `clients.import`, and without it the page shows only the Clients list, with no tabs; selecting clients (and Move to CRM, bulk delete) needs `clients.select`; editing or deleting a client, and deleting or renaming an import, needs `clients.delete` (Delete/edit clients and imports) ([role-permissions.md](role-permissions.md)).
 
 Hiding the menu therefore also closes the endpoints; this is the first module where the menu grant is enforced server-side.
 

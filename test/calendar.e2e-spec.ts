@@ -6,14 +6,17 @@
  * migration. Creates throwaway companies and removes them afterwards.
  */
 import { randomUUID } from 'node:crypto';
-import { eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import { CalendarRepository } from '../src/calendar/calendar.repository.js';
 import { CalendarService } from '../src/calendar/calendar.service.js';
+import { AccessRepository } from '../src/access/access.repository.js';
+import { AccessService } from '../src/access/access.service.js';
+import { DEFAULT_ROLE_ACTIONS } from '../src/access/permissions.js';
 import { loadEnv } from '../src/db/load-env.js';
 import { pgPoolConfig } from '../src/db/pg-config.js';
-import { accessItems, tenants, userAccess, users } from '../src/db/schema.js';
+import { accessItems, roleAccess, tenants, users } from '../src/db/schema.js';
 import { TenantDb } from '../src/db/tenant-db.js';
 import type { Actor } from '../src/tenancy/tenancy.types.js';
 
@@ -29,6 +32,7 @@ describe('calendar', { timeout: 60_000 }, () => {
   const service = new CalendarService(
     new TenantDb(db),
     new CalendarRepository(),
+    new AccessService(new AccessRepository(db as never), new TenantDb(db)),
   );
   const tag = randomUUID().slice(0, 8);
   const tenantIds: string[] = [];
@@ -45,7 +49,6 @@ describe('calendar', { timeout: 60_000 }, () => {
     tenantId: string,
     name: string,
     role: 'owner' | 'manager' | 'staff',
-    grant = true,
   ) {
     const [row] = await db
       .insert(users)
@@ -57,19 +60,40 @@ describe('calendar', { timeout: 60_000 }, () => {
         passwordHash: 'x',
       })
       .returning({ id: users.id });
-    if (grant && role !== 'owner') {
-      const [item] = await db
-        .select({ id: accessItems.id })
-        .from(accessItems)
-        .where(eq(accessItems.key, 'calendar'));
+    if (role !== 'owner') {
+      // Access comes from the role: make sure this company's role has the Calendar.
+      // The Calendar menu plus the role's default Calendar create permissions.
+      const keys = ['calendar', ...DEFAULT_ROLE_ACTIONS[role].filter((key) => key.startsWith('calendar.'))];
+      const items = await db.select({ id: accessItems.id }).from(accessItems).where(inArray(accessItems.key, keys));
       await db
-        .insert(userAccess)
-        .values({ tenantId, userId: row.id, accessItemId: item.id });
+        .insert(roleAccess)
+        .values(items.map((item) => ({ tenantId, role, accessItemId: item.id })))
+        .onConflictDoNothing();
     }
     return {
       user: { id: row.id, role, tenantId, fullName: name },
       tenant: { id: tenantId },
     } as unknown as Actor;
+  }
+
+  /**
+   * Permissions are per role, so one staff member can't lack the Calendar while
+   * the others have it. For the "can't open the Calendar" checks, the Staff
+   * role loses it for a moment; `noCalendar` is a staff member.
+   */
+  async function withoutStaffCalendar(check: () => Promise<unknown>) {
+    const [item] = await db.select({ id: accessItems.id }).from(accessItems).where(eq(accessItems.key, 'calendar'));
+    const staffCalendar = and(
+      eq(roleAccess.tenantId, tenantIds[0]),
+      eq(roleAccess.role, 'staff'),
+      eq(roleAccess.accessItemId, item.id),
+    );
+    await db.delete(roleAccess).where(staffCalendar);
+    try {
+      await check();
+    } finally {
+      await db.insert(roleAccess).values({ tenantId: tenantIds[0], role: 'staff', accessItemId: item.id }).onConflictDoNothing();
+    }
   }
 
   const range = () =>
@@ -92,7 +116,7 @@ describe('calendar', { timeout: 60_000 }, () => {
     staff1 = await person(a.id, 'Sam Staff', 'staff');
     staff2 = await person(a.id, 'Tia Staff', 'staff');
     staff3 = await person(a.id, 'Uma Staff', 'staff');
-    noCalendar = await person(a.id, 'Nora NoCalendar', 'staff', false);
+    noCalendar = await person(a.id, 'Nora NoCalendar', 'staff');
     outsider = await person(b.id, 'Otto Outside', 'owner');
   });
 
@@ -377,14 +401,16 @@ describe('calendar', { timeout: 60_000 }, () => {
       location: 'Room 1',
       visibility: 'private' as const,
     };
-    await expect(
-      service.create(staff1, {
-        ...base,
-        memberIds: [noCalendar.user.id],
-        startsAt: inHours(2),
-        durationMinutes: 30,
-      }),
-    ).rejects.toMatchObject({ status: 400 });
+    await withoutStaffCalendar(() =>
+      expect(
+        service.create(manager, {
+          ...base,
+          memberIds: [noCalendar.user.id],
+          startsAt: inHours(2),
+          durationMinutes: 30,
+        }),
+      ).rejects.toMatchObject({ status: 400 }),
+    );
     await expect(
       service.create(staff1, {
         ...base,

@@ -127,6 +127,8 @@ export const accessItems = pgTable(
     key: text().notNull(),
     label: text().notNull(),
     kind: accessKind().notNull().default('menu'),
+    /** For an action, the menu it belongs to (`crm`, `clients`); null for menus. */
+    parentKey: text('parent_key'),
     sortOrder: integer('sort_order').notNull().default(0),
     isActive: boolean('is_active').notNull().default(true),
     createdAt: timestamptz('created_at').notNull().defaultNow(),
@@ -171,6 +173,34 @@ export const userAccess = pgTable.withRLS(
       columns: [t.tenantId, t.userId],
       foreignColumns: [users.tenantId, users.id],
     }).onDelete('cascade'),
+    tenantIsolation(t.tenantId),
+  ],
+);
+
+/**
+ * A role's permission: every manager (or staff member) in this company may use
+ * this access item. Owners are implicit and never stored. This replaced the
+ * per-person `user_access` grants (docs/role-permissions.md).
+ */
+export const roleAccess = pgTable.withRLS(
+  'role_access',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    role: memberRole().notNull(),
+    accessItemId: uuid('access_item_id')
+      .notNull()
+      .references(() => accessItems.id, { onDelete: 'cascade' }),
+    grantedBy: uuid('granted_by').references((): AnyPgColumn => users.id, {
+      onDelete: 'set null',
+    }),
+    grantedAt: timestamptz('granted_at').notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('role_access_tenant_role_item_key').on(t.tenantId, t.role, t.accessItemId),
+    check('role_access_not_owner', sql`${t.role} <> 'owner'`),
     tenantIsolation(t.tenantId),
   ],
 );
@@ -632,6 +662,38 @@ export const reports = pgTable.withRLS(
     ),
     // One file belongs to one report.
     uniqueIndex('reports_attachment_key_key').on(t.attachmentKey),
+    tenantIsolation(t.tenantId),
+  ],
+);
+
+/**
+ * A report's history, for the drawer's Logs tab: submitted, edited (with what
+ * changed) and remarks set or cleared, with who and when. Written in the same
+ * statement as the change it records. Seen by whoever can see the report.
+ */
+export const REPORT_LOG_ACTIONS = ['submitted', 'edited', 'remarked', 'remarks_cleared'] as const;
+export const reportLogs = pgTable.withRLS(
+  'report_logs',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references((): AnyPgColumn => tenants.id, { onDelete: 'cascade' }),
+    reportId: uuid('report_id')
+      .notNull()
+      .references((): AnyPgColumn => reports.id, { onDelete: 'cascade' }),
+    action: text('action').$type<(typeof REPORT_LOG_ACTIONS)[number]>().notNull(),
+    actorId: uuid('actor_id').references((): AnyPgColumn => users.id, { onDelete: 'set null' }),
+    /** edited: { changes: ('date' | 'works' | 'attachment')[] }; remarked: { remarks }. */
+    details: jsonb('details').$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    index('report_logs_report_created_idx').on(t.reportId, t.createdAt),
+    check(
+      'report_logs_action_valid',
+      sql`${t.action} IN ('submitted', 'edited', 'remarked', 'remarks_cleared')`,
+    ),
     tenantIsolation(t.tenantId),
   ],
 );

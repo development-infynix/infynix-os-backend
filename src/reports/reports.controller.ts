@@ -83,7 +83,7 @@ export class ReportsController {
   }
 
   @Patch('settings')
-  @Can(ReportsPolicy, 'use')
+  @Can(ReportsPolicy, 'settings')
   updateSettings(
     @CurrentActor() actor: Actor,
     @Body() dto: UpdateReportSettingsDto,
@@ -138,7 +138,7 @@ export class ReportsController {
    * large, 415 for other types.
    */
   @Post('files')
-  @Can(ReportsPolicy, 'use')
+  @Can(ReportsPolicy, 'post')
   @UseInterceptors(
     FileInterceptor('file', {
       storage: reportFileStorage,
@@ -155,6 +155,13 @@ export class ReportsController {
     };
   }
 
+  /** The report's history (Logs tab); visible to whoever can see the report. Declared before `:id`. */
+  @Get(':id/logs')
+  @Can(ReportsPolicy, 'use')
+  logs(@CurrentActor() actor: Actor, @Param('id', ParseUUIDPipe) id: string) {
+    return this.reports.logs(id, actor);
+  }
+
   @Get(':id')
   @Can(ReportsPolicy, 'use')
   findOne(
@@ -165,7 +172,7 @@ export class ReportsController {
   }
 
   @Post()
-  @Can(ReportsPolicy, 'use')
+  @Can(ReportsPolicy, 'post')
   create(@CurrentActor() actor: Actor, @Body() dto: CreateReportDto) {
     return this.reports.create(dto, actor);
   }

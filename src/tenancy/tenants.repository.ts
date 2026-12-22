@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
 import { eq } from 'drizzle-orm';
+import { seedRoleDefaults } from '../access/permissions.js';
 import type { Database } from '../db/database.js';
 import { tenants, users } from '../db/schema.js';
 import type { AuthUser } from '../users/user.types.js';
@@ -25,7 +26,7 @@ export class TenantsRepository {
     return row ?? null;
   }
 
-  /** Sign-up: the company and its owner account, atomically. */
+  /** Sign-up: the company, its owner account and its roles' starting permissions, atomically. */
   async createWithOwner(data: {
     companyName: string;
     fullName: string;
@@ -37,6 +38,7 @@ export class TenantsRepository {
         .insert(tenants)
         .values({ name: data.companyName })
         .returning({ id: tenants.id });
+      await tx.execute(seedRoleDefaults(created.id));
       const [owner] = await tx
         .insert(users)
         .values({

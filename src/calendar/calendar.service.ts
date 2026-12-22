@@ -5,6 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { AccessService } from '../access/access.service.js';
 import { TenantDb, type TenantTx } from '../db/tenant-db.js';
 import type { Actor } from '../tenancy/tenancy.types.js';
 import {
@@ -90,9 +91,21 @@ export type PublicCalendarEvent = Omit<CalendarEventView, 'isMember'> & {
 };
 
 const isOwner = (actor: Actor) => actor.user.role === 'owner';
-/** C1: owners and managers post announcements. */
-const canAnnounce = (actor: Actor) =>
-  actor.user.role === 'owner' || actor.user.role === 'manager';
+/**
+ * Who may create each type comes from the role's Calendar permissions
+ * (docs/role-permissions.md); the Owner always may. Replaces C1's fixed
+ * "owners and managers post announcements".
+ */
+const CREATE_KEY = {
+  task: 'calendar.task',
+  meeting: 'calendar.meeting',
+  announcement: 'calendar.announcement',
+} as const;
+const CREATE_REFUSAL = {
+  task: 'Your role can’t create tasks.',
+  meeting: 'Your role can’t create meetings.',
+  announcement: 'Your role can’t post announcements.',
+} as const;
 
 export function deriveStatus(
   event: Pick<CalendarEventView, 'status' | 'startsAt' | 'endsAt'>,
@@ -183,7 +196,15 @@ export class CalendarService {
   constructor(
     private readonly tenantDb: TenantDb,
     private readonly calendar: CalendarRepository,
+    private readonly access: AccessService,
   ) {}
+
+  /** One extra read on create only: the role's keys, for the type's permission. */
+  private async assertMayCreate(actor: Actor, type: keyof typeof CREATE_KEY) {
+    if (isOwner(actor)) return;
+    const keys = await this.access.keysFor(actor.user);
+    if (!keys.includes(CREATE_KEY[type])) throw new ForbiddenException(CREATE_REFUSAL[type]);
+  }
 
   /** The company's timezone and today in it: the grid groups days by this zone (decision C5). */
   context(actor: Actor) {
@@ -232,6 +253,7 @@ export class CalendarService {
   ): Promise<PublicCalendarEvent> {
     const title = dto.title.trim();
     if (!title) throw new BadRequestException('Give it a title.');
+    await this.assertMayCreate(actor, dto.type);
     if (dto.type === 'task') return this.createTask(actor, dto, title);
     const wrong = given(dto, ['deadline', 'assigneeId', 'priority']);
     if (wrong.length) throw new BadRequestException(`Only tasks take ${wrong.join(', ')}.`);
@@ -247,10 +269,6 @@ export class CalendarService {
     let visibility: 'open' | 'private' | null = null;
     let memberIds: string[] = [];
     if (dto.type === 'announcement') {
-      if (!canAnnounce(actor))
-        throw new ForbiddenException(
-          'Only the owner and managers can post announcements.',
-        );
       if (!description)
         throw new BadRequestException('An announcement needs its text.');
       if (

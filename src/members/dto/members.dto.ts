@@ -1,8 +1,5 @@
 import { Transform, Type } from 'class-transformer';
 import {
-  ArrayMaxSize,
-  ArrayUnique,
-  IsArray,
   IsBoolean,
   IsEmail,
   IsIn,
@@ -68,16 +65,6 @@ export class UpdateMemberDto {
 export class SetMemberPasswordDto {
   @IsStrongPassword()
   password: string;
-}
-
-/** The complete set of menus a person should have; empty means none. */
-export class SetMemberAccessDto {
-  @IsArray()
-  @ArrayUnique()
-  @ArrayMaxSize(100)
-  @IsString({ each: true })
-  @Length(1, 80, { each: true })
-  accessKeys: string[];
 }
 
 /** ?page=1&pageSize=50: one page of the company's users, newest page last. */

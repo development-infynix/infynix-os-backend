@@ -21,7 +21,7 @@ import {
   crmPipelineUsers,
   crmPipelines,
   tenants,
-  userAccess,
+  roleAccess,
   users,
 } from '../src/db/schema.js';
 import { TenantDb } from '../src/db/tenant-db.js';
@@ -96,7 +96,8 @@ describe('CRM deal transfer: Move and Add', { timeout: 90_000 }, () => {
     }
     owner = { user: { id: ids.owner, role: 'owner', tenantId }, tenant: { id: tenantId } } as unknown as Actor;
     const [crmItem] = await db.select({ id: accessItems.id }).from(accessItems).where(eq(accessItems.key, 'crm'));
-    await db.insert(userAccess).values(['a', 'b'].map((n) => ({ tenantId, userId: ids[n], accessItemId: crmItem.id })));
+    // Access comes from the role: a and b are staff, and Staff has the CRM.
+    await db.insert(roleAccess).values({ tenantId, role: 'staff', accessItemId: crmItem.id });
     const s = await pipeline('Source');
     const t = await pipeline('Target');
     source = { id: s.id, s1: s.first, s2: s.second };

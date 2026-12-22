@@ -4,7 +4,7 @@ Moving deals to another pipeline, or adding them to another pipeline as well, by
 
 - **Status:** **built 21 Nov 2026**: Move and Add to pipeline, from the Actions card, the board's Select menu and each card's options menu; plus bulk delete for Select. The manual checks in section 8 are pending.
 - **Code:** backend `src/crm/crm-transfer.{repository,service,controller}.ts` and `dto/crm-transfer.dto.ts`; frontend `src/crm/components/DealTransferDrawer.tsx` and the shared `PipelineOption` picker
-- **Tests:** `test/crm-transfer.e2e-spec.ts` (8 tests against the real database: deal ids beyond 100, Move order and positions, landing stage and duplicates, owners by target rule with the cursor, Add leaving the source and creating new deals, the error cases, a 500-deal chunk, bulk delete limited to visible pipelines)
+- **Tests:** `test/crm-transfer.e2e-spec.ts` (8 tests against the real database: deal ids beyond 100, Move order and positions, landing stage and duplicates, owners by target rule with the cursor, Add leaving the source and creating new deals, the error cases, a 500-deal chunk, bulk delete limited to the person's own deals in visible pipelines)
 - **Reference:** the earlier ERP's `explorewings/docs/crm-deal-transfer.md` (WI-2 Move, WI-3 Add) and its code: `erpnestbackend/src/crm/crm-deals.service.ts` (`transferDeals`, `listDealIdsByStages`) and `erpfrontend/src/crm/components/deal-transfer-drawer.jsx`. The behaviour carries over; the changes are in section 2.
 - **Related:**
   - [user-deals-assignment.md](user-deals-assignment.md): owners, rules and eligibility, which this reuses
@@ -29,7 +29,7 @@ Moving deals to another pipeline, or adding them to another pipeline as well, by
 | T1 | **Move** = the same deal row gets the target pipeline and landing stage; the source loses it. `created_by` and `created_at` stay. |
 | T2 | **Add to another pipeline** = a **new** deal row for the same client in the target, with `created_by` = whoever does it; the source deal is untouched. The UI never says "copy" (the API's mode is `copy`). |
 | T3 | **Landing stage:** chosen in the target pipeline; default = its first stage. A stage from another pipeline is 400. A target with no stages is 400. |
-| T4 | **Selection by stage:** the user ticks stages of the current pipeline. **Every** deal in them is transferred, including those beyond the 100 per column loaded on the board. Stage counts come from the board (its true totals); the deal ids come from a dedicated endpoint at submit time. "Select by fields" shows as **Coming soon**. |
+| T4 | **Selection by stage:** the user ticks stages of the current pipeline. **Every** deal in them that the person can see is transferred (the Owner: all of them; a manager: only their own, see T13), including those beyond the 100 per column loaded on the board. Stage counts come from the board (its true totals); the deal ids come from a dedicated endpoint at submit time. "Select by fields" shows as **Coming soon**. |
 | T5 | **Owners on arrival** *(confirmed: as in the reference)*: cleared. A target on **Round robin** or **Single user** assigns them again, through the same eligibility check and round-robin cursor as everything else. A target on **Creator** or **Manual** leaves them **unassigned**: the person transferring doesn't become the owner. `assignment_source` = the target's rule when an owner is set, otherwise null. The result says how many were left unassigned. |
 | T6 | **Duplicates:** a client already in the target is skipped and named in the result; the rest of the chunk goes through. A duplicate that slips in concurrently is skipped by the unique key, never an error. |
 | T7 | **One source, another target:** all deals in a request must come from one pipeline (400 otherwise); the target must differ from it (400 otherwise). Both must be visible to the person (404 otherwise, so nothing leaks). |
@@ -38,6 +38,7 @@ Moving deals to another pipeline, or adding them to another pipeline as well, by
 | T10 | **Positions:** moved or added deals go to the end of the landing stage, in their source order (source stage, then their position there). Gaps left in the source stages are harmless: order is by position, and the next drag renumbers that stage. |
 | T11 | **Scope (confirmed):** the Deal transfer drawer, by stage. Not in this version: single-deal transfer from a card (with owner options), the board's **Select** toolbar actions, the card menu items, and the client activity log (we don't have one). |
 | T12 | **The action is chosen on the card (confirmed 21 Nov):** the Deal transfer card is a menu card, like Manage pipeline, with **Add to pipeline** and **Move to pipeline**. Each opens the drawer set to that action, titled with it. Retargeting (a third option in the original idea) isn't wanted. The reference's "How to select deals" step (By stage / By fields) is dropped (23 Nov): the drawer opens on the stages. Move was built first, then Add, on the same endpoint and drawer. |
+| T13 | **Own deals only (2026-11-26):** for managers, stage selection, Move and Add take only the deals they own; anyone else's deals sent in a request count as missing. The Owner can transfer any deal. Select › Delete follows the same rule for managers and staff. See [Deal visibility](user-deals-assignment.md#deal-visibility). |
 
 ---
 
@@ -54,12 +55,12 @@ Moving deals to another pipeline, or adding them to another pipeline as well, by
 
 Every request runs inside `TenantDb.run()`.
 
-- **Deal ids by stage** (`dealIdsByStages`): the ids of every deal in the chosen stages of one pipeline, in source order (stage position, then deal position, then id). One query.
+- **Deal ids by stage** (`dealIdsByStages`): the ids of every deal in the chosen stages of one pipeline that the person can see (`DealScope`: all for the Owner, their own for anyone else), in source order (stage position, then deal position, then id). One query.
 - **Transfer one chunk** (`transfer`): one statement doing all of the following.
   1. **Lock**, in a fixed order so two transfers can't deadlock:
      - both pipelines, ascending by id (`FOR NO KEY UPDATE`, the same lock deal moves and bulk adds take)
      - then the chunk's deals (`FOR UPDATE`)
-  2. **Check** that every deal is from one source pipeline, that the target differs, and that the landing stage belongs to the target (default: its first stage). Deals that no longer exist are counted as missing.
+  2. **Check** that every deal is from one source pipeline, that the target differs, and that the landing stage belongs to the target (default: its first stage). Deals that no longer exist, or that the person doesn't own (unless they're the Owner), are counted as missing.
   3. **Skip** deals whose client already has a deal in the target, returning their client names.
   4. **Pick owners** for the rest only if the target uses Round robin or Single user, using `eligibleOwners` (the shared definition from deal assignment). Round robin continues from the target's cursor and advances it, exactly like the bulk add.
   5. **Write:**
@@ -74,8 +75,8 @@ Every request runs inside `TenantDb.run()`.
 
 | Method | Path | Who | Body → response |
 |---|---|---|---|
-| `GET` | `/pipelines/:id/deal-ids?stageIds=a,b` | pipeline viewers | → `{ ids }`: every deal in those stages, in source order. 1–100 stage ids; a stage of another pipeline is ignored; an invisible pipeline is 404. |
-| `POST` | `/deals/delete` | pipeline viewers (`use`) | `{ dealIds (1–500, unique uuids) }` → `{ deleted, missing }`. One statement; only deals in pipelines the person can see are deleted, the rest count as missing. Used by the board's Select › Delete. A single card's Delete uses the existing `DELETE /deals/:id`. |
+| `GET` | `/pipelines/:id/deal-ids?stageIds=a,b` | pipeline viewers | → `{ ids }`: every deal in those stages that the person can see (their own, unless they're the Owner), in source order. 1–100 stage ids; a stage of another pipeline is ignored; an invisible pipeline is 404. |
+| `POST` | `/deals/delete` | pipeline viewers (`use`) | `{ dealIds (1–500, unique uuids) }` → `{ deleted, missing }`. One statement; only deals the person can see are deleted (the Owner: any; anyone else: deals they own in pipelines they're on), the rest count as missing. Used by the board's Select › Delete. A single card's Delete uses the existing `DELETE /deals/:id`. |
 | `POST` | `/deals/transfer` | manage | `{ mode: 'move' \| 'copy', dealIds (1–500, unique uuids), targetPipelineId, targetStageId? }` → `{ mode, moved?, added?, unassigned, missing, skipped: [{ dealId, clientName }] }` (`moved` for Move, `added` for Add) |
 
 Errors: mixed source pipelines, the same pipeline as target, or a landing stage outside the target are 400; an invisible source or target is 404; a staff member is 403.

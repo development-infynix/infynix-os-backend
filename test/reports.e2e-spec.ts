@@ -13,6 +13,7 @@ import { pgPoolConfig } from '../src/db/pg-config.js';
 import { reports, tenants, users } from '../src/db/schema.js';
 import { TenantDb } from '../src/db/tenant-db.js';
 import { ReportsRepository } from '../src/reports/reports.repository.js';
+import type { AccessService } from '../src/access/access.service.js';
 import { ReportsService } from '../src/reports/reports.service.js';
 import { InMemoryDisk } from '@nestjs/storage';
 import type { Actor } from '../src/tenancy/tenancy.types.js';
@@ -32,10 +33,16 @@ const disk = new InMemoryDisk({
 describe('reports queries', { timeout: 60_000 }, () => {
   const pool = new Pool(pgPoolConfig());
   const db = drizzle({ client: pool });
+  // Role permissions as the release-day defaults: managers see staff reports.
+  const access = {
+    keysFor: async (user: { role: string }) =>
+      user.role === 'manager' ? ['reports', 'reports.post', 'reports.view_staff'] : ['reports', 'reports.post'],
+  } as unknown as AccessService;
   const service = new ReportsService(
     new TenantDb(db),
     new ReportsRepository(),
     disk,
+    access,
   );
   const tag = randomUUID().slice(0, 8);
   const tenantIds: string[] = [];
@@ -143,7 +150,7 @@ describe('reports queries', { timeout: 60_000 }, () => {
     });
   });
 
-  it('lets owners and managers see everyone, staff only themselves, other companies nothing', async () => {
+  it('lets owners see everyone, managers themselves and staff, staff only themselves, other companies nothing', async () => {
     await file(staff, today);
     await file(manager, today);
     await file(staff2, shift(today, -1));
@@ -174,6 +181,40 @@ describe('reports queries', { timeout: 60_000 }, () => {
     expect([page.items.length, page.total, page.totalPages]).toEqual([1, 3, 2]);
     const past = await service.list(owner, { page: 5, pageSize: 2 });
     expect([past.items.length, past.total]).toEqual([0, 3]);
+  });
+
+  it("shows a manager their own and staff members' reports, never the owner's", async () => {
+    const mine = await file(manager, today);
+    const staffs = await file(staff, today);
+    const owners = await file(owner, today);
+
+    const seen = (await service.list(manager, { page: 1, pageSize: 50 })).items.map((r) => r.id);
+    expect(seen.sort()).toEqual([mine.id, staffs.id].sort());
+    await expect(service.findOne(owners.id, manager)).rejects.toMatchObject({ status: 404 });
+    // The person filter can't reach past the scope either.
+    const filtered = await service.list(manager, { page: 1, pageSize: 50, userId: owner.user.id });
+    expect(filtered.total).toBe(0);
+    const people = (await service.people(manager, { query: '', limit: 50 })).items.map((p) => p.id);
+    expect(people).not.toContain(owner.user.id);
+    expect(people).toContain(staff.user.id);
+    // The owner still sees all three.
+    expect((await service.list(owner, { page: 1, pageSize: 50 })).total).toBe(3);
+    // Review: remarks on staff reports, not on the owner's or their own; staff can't.
+    expect((await service.updateRemarks(staffs.id, 'Good work', manager)).remarks).toBe('Good work');
+    await expect(service.updateRemarks(owners.id, 'x', manager)).rejects.toMatchObject({ status: 404 });
+    await expect(service.updateRemarks(mine.id, 'x', manager)).rejects.toMatchObject({ status: 403 });
+    await expect(service.updateRemarks(staffs.id, 'x', staff)).rejects.toMatchObject({ status: 403 });
+
+    // Logs follow the same visibility, and record who did what.
+    const logs = (await service.logs(staffs.id, manager)).items;
+    expect(logs.map((l) => [l.action, l.actorId])).toEqual([
+      ['submitted', staff.user.id],
+      ['remarked', manager.user.id],
+    ]);
+    expect(logs[1].details.remarks).toBe('Good work');
+    expect((await service.logs(staffs.id, staff)).items).toHaveLength(2);
+    await expect(service.logs(owners.id, manager)).rejects.toMatchObject({ status: 404 });
+    await expect(service.logs(mine.id, staff)).rejects.toMatchObject({ status: 404 });
   });
 
   it('marks reports filed after the due time as late, and blocks off days', async () => {

@@ -48,19 +48,19 @@ export class CrmController {
 
   /** People who can be given pipeline access: step 3 of the create-pipeline wizard. */
   @Get('pipelines/eligible-users')
-  @Can(CrmPolicy, 'manage')
+  @Can(CrmPolicy, 'pipelines')
   eligibleUsers(@CurrentActor() actor: Actor) {
     return this.crm.eligibleUsers(actor);
   }
 
   @Post('pipelines')
-  @Can(CrmPolicy, 'manage')
+  @Can(CrmPolicy, 'pipelines')
   createPipeline(@CurrentActor() actor: Actor, @Body() dto: CreatePipelineDto) {
     return this.crm.createPipeline(actor, dto);
   }
 
   @Get('pipelines/:id/delete-impact')
-  @Can(CrmPolicy, 'manage')
+  @Can(CrmPolicy, 'pipelines')
   getDeleteImpact(
     @CurrentActor() actor: Actor,
     @Param('id', ParseUUIDPipe) id: string,
@@ -79,7 +79,7 @@ export class CrmController {
   }
 
   @Patch('pipelines/:id')
-  @Can(CrmPolicy, 'manage')
+  @Can(CrmPolicy, 'pipelines')
   updatePipeline(
     @CurrentActor() actor: Actor,
     @Param('id', ParseUUIDPipe) id: string,
@@ -90,7 +90,7 @@ export class CrmController {
 
   @Delete('pipelines/:id')
   @HttpCode(204)
-  @Can(CrmPolicy, 'manage')
+  @Can(CrmPolicy, 'pipelines')
   async deletePipeline(
     @CurrentActor() actor: Actor,
     @Param('id', ParseUUIDPipe) id: string,
@@ -101,7 +101,7 @@ export class CrmController {
   /* ── Stages ───────────────────────────────────────────────────────────── */
 
   @Post('pipelines/:id/stages')
-  @Can(CrmPolicy, 'manage')
+  @Can(CrmPolicy, 'stages')
   createStage(
     @CurrentActor() actor: Actor,
     @Param('id', ParseUUIDPipe) id: string,
@@ -111,7 +111,7 @@ export class CrmController {
   }
 
   @Put('pipelines/:id/stages/order')
-  @Can(CrmPolicy, 'manage')
+  @Can(CrmPolicy, 'stages')
   reorderStages(
     @CurrentActor() actor: Actor,
     @Param('id', ParseUUIDPipe) id: string,
@@ -132,7 +132,7 @@ export class CrmController {
   }
 
   @Patch('stages/:id')
-  @Can(CrmPolicy, 'manage')
+  @Can(CrmPolicy, 'stages')
   updateStage(
     @CurrentActor() actor: Actor,
     @Param('id', ParseUUIDPipe) id: string,
@@ -143,7 +143,7 @@ export class CrmController {
 
   @Delete('stages/:id')
   @HttpCode(204)
-  @Can(CrmPolicy, 'manage')
+  @Can(CrmPolicy, 'stages')
   async deleteStage(
     @CurrentActor() actor: Actor,
     @Param('id', ParseUUIDPipe) id: string,
@@ -162,7 +162,7 @@ export class CrmController {
 
   /** Bulk add existing clients (up to 100 per request) to one stage of a pipeline. */
   @Post('deals/bulk')
-  @Can(CrmPolicy, 'use')
+  @Can(CrmPolicy, 'add')
   addDeals(@CurrentActor() actor: Actor, @Body() dto: AddDealsDto) {
     return this.crm.addDeals(actor, dto);
   }
@@ -182,7 +182,7 @@ export class CrmController {
    * together. `stageId` defaults to the first stage of the current pipeline.
    */
   @Post('deals')
-  @Can(CrmPolicy, 'use')
+  @Can(CrmPolicy, 'add')
   createDeal(@CurrentActor() actor: Actor, @Body() dto: CreateDealDto) {
     return this.crm.createDeal(actor, dto);
   }
@@ -199,7 +199,7 @@ export class CrmController {
 
   @Delete('deals/:id')
   @HttpCode(204)
-  @Can(CrmPolicy, 'use')
+  @Can(CrmPolicy, 'delete')
   async deleteDeal(
     @CurrentActor() actor: Actor,
     @Param('id', ParseUUIDPipe) id: string,

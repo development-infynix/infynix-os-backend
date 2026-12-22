@@ -13,15 +13,14 @@ import {
   type SQL,
 } from 'drizzle-orm';
 import type { TenantTx } from '../db/tenant-db.js';
+import { roleHasKey } from '../access/permissions.js';
 import { eligibleOwners } from './crm-assignment.repository.js';
 import {
-  accessItems,
   clients,
   crmDeals,
   crmPipelineStages,
   crmPipelineUsers,
   crmPipelines,
-  userAccess,
   users,
   type CrmAssignmentRule,
 } from '../db/schema.js';
@@ -209,21 +208,12 @@ export class CrmRepository {
     return Boolean(row);
   }
 
-  /** Active, non-owner people with the `crm` menu grant, by name. */
+  /** Active, non-owner people whose role has the `crm` menu, by name. */
   listCrmEligibleUsers(tx: TenantTx): Promise<CrmEligibleUser[]> {
     return tx
       .select({ id: users.id, fullName: users.fullName, email: users.email })
       .from(users)
-      .innerJoin(userAccess, eq(userAccess.userId, users.id))
-      .innerJoin(
-        accessItems,
-        and(
-          eq(accessItems.id, userAccess.accessItemId),
-          eq(accessItems.key, 'crm'),
-          eq(accessItems.isActive, true),
-        ),
-      )
-      .where(and(eq(users.isActive, true), ne(users.role, 'owner')))
+      .where(and(eq(users.isActive, true), ne(users.role, 'owner'), roleHasKey(sql`${users}`, 'crm')))
       .orderBy(asc(users.fullName), asc(users.id));
   }
 

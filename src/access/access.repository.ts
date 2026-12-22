@@ -1,87 +1,94 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import type { Database } from '../db/database.js';
-import { accessItems, userAccess } from '../db/schema.js';
+import { accessItems, roleAccess, users } from '../db/schema.js';
 import type { TenantTx } from '../db/tenant-db.js';
-import type { AccessItem, AccessKind } from './access.types.js';
+import type { MemberRole } from '../tenancy/tenancy.types.js';
+import type { AccessItem } from './access.types.js';
+import type { EditableRole } from './permissions.js';
 
 const itemColumns = {
   id: accessItems.id,
   key: accessItems.key,
   label: accessItems.label,
   kind: accessItems.kind,
+  parentKey: accessItems.parentKey,
   sortOrder: accessItems.sortOrder,
   isActive: accessItems.isActive,
 };
 
+const uuidArray = (ids: string[]) =>
+  ids.length
+    ? sql`array[${sql.join(
+        ids.map((id) => sql`${id}`),
+        sql`, `,
+      )}]::uuid[]`
+    : sql`'{}'::uuid[]`;
+
 /**
- * SQL for the access list. Global definitions are read on the owner
- * connection; grants are read and written inside a TenantDb transaction so
- * row-level security keeps one company's grants away from another's.
+ * SQL for permissions. The catalogue is global and read on the owner
+ * connection; role permissions are read and written inside a TenantDb
+ * transaction, so row-level security keeps each company's roles its own.
  */
 @Injectable()
 export class AccessRepository {
   constructor(@InjectDrizzle() private readonly db: Database) {}
 
-  /** The active access list, in sidebar order. Omit `kind` for everything. */
-  listActive(kind?: AccessKind): Promise<AccessItem[]> {
+  /** Every active permission, menus and actions, in sidebar order. */
+  listActive(): Promise<AccessItem[]> {
     return this.db
       .select(itemColumns)
       .from(accessItems)
-      .where(
-        kind
-          ? and(eq(accessItems.kind, kind), eq(accessItems.isActive, true))
-          : eq(accessItems.isActive, true),
-      )
+      .where(eq(accessItems.isActive, true))
       .orderBy(asc(accessItems.sortOrder), asc(accessItems.label));
   }
 
-  /** Keys granted to a person, in sidebar order. */
-  keysForUser(tx: TenantTx, userId: string): Promise<string[]> {
+  /** The keys a role holds in the current company, in sidebar order. */
+  keysForRole(tx: TenantTx, role: MemberRole): Promise<string[]> {
     return tx
       .select({ key: accessItems.key })
-      .from(userAccess)
-      .innerJoin(accessItems, eq(userAccess.accessItemId, accessItems.id))
-      .where(and(eq(userAccess.userId, userId), eq(accessItems.isActive, true)))
+      .from(roleAccess)
+      .innerJoin(accessItems, eq(roleAccess.accessItemId, accessItems.id))
+      .where(and(eq(roleAccess.role, role), eq(accessItems.isActive, true)))
       .orderBy(asc(accessItems.sortOrder), asc(accessItems.label))
       .then((rows) => rows.map((row) => row.key));
   }
 
-  /** Resolves keys to active menu items; unknown or inactive keys are absent. */
-  findActiveMenusByKeys(tx: TenantTx, keys: string[]): Promise<AccessItem[]> {
-    if (keys.length === 0) return Promise.resolve([]);
-    return tx
-      .select(itemColumns)
-      .from(accessItems)
-      .where(
-        and(
-          inArray(accessItems.key, keys),
-          eq(accessItems.kind, 'menu'),
-          eq(accessItems.isActive, true),
-        ),
-      );
+  /** Each role's keys and how many people hold it, in one query. */
+  async roleSummaries(
+    tx: TenantTx,
+  ): Promise<{ role: MemberRole; keys: string[]; memberCount: number }[]> {
+    const result = await tx.execute<{ role: MemberRole; keys: string[]; member_count: number }>(sql`
+      select r.role,
+             coalesce((
+               select array_agg(ai.key order by ai.sort_order, ai.label)
+                 from ${roleAccess} ra
+                 join ${accessItems} ai on ai.id = ra.access_item_id
+                where ra.role = r.role::member_role and ai.is_active
+             ), '{}'::text[]) as keys,
+             (select count(*)::int from ${users} u where u.role = r.role::member_role) as member_count
+        from (values ('owner'), ('manager'), ('staff')) as r(role)
+    `);
+    return result.rows.map((row) => ({ role: row.role, keys: row.keys, memberCount: row.member_count }));
   }
 
-  /** Replaces every grant for a person in one transaction. */
-  async replaceForUser(
+  /** Makes `itemIds` the role's complete list, in one statement. */
+  async replaceForRole(
     tx: TenantTx,
-    data: {
-      tenantId: string;
-      userId: string;
-      itemIds: string[];
-      grantedBy: string;
-    },
+    data: { tenantId: string; role: EditableRole; itemIds: string[]; grantedBy: string },
   ): Promise<void> {
-    await tx.delete(userAccess).where(eq(userAccess.userId, data.userId));
-    if (data.itemIds.length === 0) return;
-    await tx.insert(userAccess).values(
-      data.itemIds.map((accessItemId) => ({
-        tenantId: data.tenantId,
-        userId: data.userId,
-        accessItemId,
-        grantedBy: data.grantedBy,
-      })),
-    );
+    const ids = uuidArray(data.itemIds);
+    await tx.execute(sql`
+      with removed as (
+        delete from ${roleAccess}
+         where role = ${data.role}::member_role and access_item_id <> all(${ids})
+        returning 1
+      )
+      insert into ${roleAccess} (tenant_id, role, access_item_id, granted_by)
+      select ${data.tenantId}, ${data.role}::member_role, id, ${data.grantedBy}
+        from unnest(${ids}) as id
+      on conflict do nothing
+    `);
   }
 }

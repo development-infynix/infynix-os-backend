@@ -18,6 +18,8 @@ The four features deferred on 23 Nov 2026 when phase 1 closed. Phase 1 (core, as
 
 Who may do what, beyond seeing a menu. App-wide, not only the CRM.
 
+**Design in progress (22 Dec 2026):** [role-permissions.md](role-permissions.md). Decided: fixed roles (Manager, Staff) set from an Admin › Users › Roles tab, menus and actions both on the role, release day keeps today's powers. The decisions below are kept for history.
+
 **Today:**
 - Menus are granted per person by the Owner in Admin › Users ([access-model.md](access-model.md)). The Owner holds everything implicitly.
 - Inside the CRM, actions are fixed by role through `CrmPolicy`:

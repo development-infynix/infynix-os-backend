@@ -43,11 +43,11 @@ The data model and behaviour carry over. Tenancy, access checks, the user and cl
 
 | Reference | Infynix OS | In Infynix OS today |
 |---|---|---|
-| superadmin / superuser | **owner** | Sees every pipeline; never on an access list; never owns deals. Manages everything. |
-| admin | **manager** | Manages pipelines, stages, access lists and deal assignment in pipelines they're on (the CRM `manage` check, until System settings gives per-role rights). Is put on the access list of any pipeline they create. |
-| staff | **staff** | Works inside pipelines they're on; sees the Assign deals drawer read-only. |
+| superadmin / superuser | **owner** | Sees every pipeline and every deal; never on an access list; never owns deals. Manages everything. |
+| admin | **manager** | Manages pipelines, stages, access lists and deal assignment in pipelines they're on (the CRM `manage` check, until System settings gives per-role rights). Is put on the access list of any pipeline they create. Sees only the deals they own. |
+| staff | **staff** | Works inside pipelines they're on, on the deals they own; sees the Assign deals drawer read-only. |
 
-Everyone with access to a pipeline sees all of its deals. Ownership affects who a deal is assigned to, not who can see it. Pipelines a person can't see return "not found", so their existence isn't revealed.
+The Owner sees every deal. Managers and staff see only the deals they own, in pipelines they're on: unassigned deals and other people's deals are hidden (changed 2026-11-26, see [Deal visibility](user-deals-assignment.md#deal-visibility)). Pipelines and deals a person can't see return "not found", so their existence isn't revealed.
 
 ---
 

@@ -2,7 +2,7 @@
 
 How sidebar access works in Infynix OS: a global menu catalogue, per-person grants owned by the company owner, and the UI that hides what was not granted.
 
-- **Status:** implemented on 17 Nov 2026
+- **Status:** implemented on 17 Nov 2026. **Superseded 22 Dec 2026 by [role-permissions.md](role-permissions.md):** permissions are now set per role (Admin › Users › Roles), not per person. The catalogue below still applies; the `user_access` grants, `/members/:id/access` endpoints and the drawer's Permissions tab are gone.
 - **Backend:** NestJS 12 · Drizzle ORM · PostgreSQL (Neon)
 - **Frontend:** React 19 · TanStack Router/Query · Tailwind 4
 - **Migration:** `drizzle/20261117062344_access_lists/migration.sql`

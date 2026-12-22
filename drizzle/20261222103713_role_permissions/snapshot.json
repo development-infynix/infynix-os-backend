@@ -1,0 +1,419 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "fc96883e-57af-4a74-b4a9-7666e442c455",
+  "prevIds": [
+    "0ac8f2a0-96b6-4e12-8aac-8395ff7c21ed"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "role_access"
+      ],
+      "writes": [
+        "s|tbl|public.role_access",
+        "n|tbl|public.role_access",
+        "e|tbl|public.role_access",
+        "n|rel|public.role_access",
+        "n|type|public.role_access",
+        "n|rel|public.role_access_pkey"
+      ],
+      "reads": [
+        "n|sch|public",
+        "n|enum|public.member_role"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "access_items",
+        "parent_key"
+      ],
+      "writes": [
+        "s|col|public.access_items.parent_key",
+        "n|col|public.access_items.parent_key",
+        "e|col|public.access_items.parent_key"
+      ],
+      "reads": [
+        "n|tbl|public.access_items",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "role_access",
+        "role_access_tenant_role_item_key"
+      ],
+      "writes": [
+        "s|idx|public.role_access_tenant_role_item_key",
+        "n|idx|public.role_access_tenant_role_item_key",
+        "e|idx|public.role_access_tenant_role_item_key",
+        "n|rel|public.role_access_tenant_role_item_key"
+      ],
+      "reads": [
+        "n|tbl|public.role_access",
+        "n|sch|public",
+        "n|col|public.role_access.tenant_id",
+        "n|col|public.role_access.role",
+        "n|col|public.role_access.access_item_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "role_access"
+      ],
+      "writes": [
+        "s|fk|public.role_access.role_access_tenant_id_tenants_id_fkey",
+        "n|fk|public.role_access.role_access_tenant_id_tenants_id_fkey",
+        "e|fk|public.role_access.role_access_tenant_id_tenants_id_fkey",
+        "n|con|public.role_access.role_access_tenant_id_tenants_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.role_access",
+        "n|sch|public",
+        "n|tbl|public.tenants",
+        "n|sch|public",
+        "n|col|public.role_access.tenant_id",
+        "n|col|public.tenants.id",
+        "e|uniqueness|public.tenants.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "role_access"
+      ],
+      "writes": [
+        "s|fk|public.role_access.role_access_access_item_id_access_items_id_fkey",
+        "n|fk|public.role_access.role_access_access_item_id_access_items_id_fkey",
+        "e|fk|public.role_access.role_access_access_item_id_access_items_id_fkey",
+        "n|con|public.role_access.role_access_access_item_id_access_items_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.role_access",
+        "n|sch|public",
+        "n|tbl|public.access_items",
+        "n|sch|public",
+        "n|col|public.role_access.access_item_id",
+        "n|col|public.access_items.id",
+        "e|uniqueness|public.access_items.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "role_access"
+      ],
+      "writes": [
+        "s|fk|public.role_access.role_access_granted_by_users_id_fkey",
+        "n|fk|public.role_access.role_access_granted_by_users_id_fkey",
+        "e|fk|public.role_access.role_access_granted_by_users_id_fkey",
+        "n|con|public.role_access.role_access_granted_by_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.role_access",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.role_access.granted_by",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "role_access"
+      ],
+      "writes": [
+        "s|pol|public.role_access.tenant_isolation",
+        "n|pol|public.role_access.tenant_isolation",
+        "e|pol|public.role_access.tenant_isolation"
+      ],
+      "reads": [
+        "n|tbl|public.role_access",
+        "n|sch|public",
+        "n|role|infynix_tenant",
+        "e|rls|public.role_access"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "role_access",
+        "isRlsEnabled": true,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "access_items",
+        "name": "parent_key",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "role_access",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "gen_random_uuid()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "role_access",
+        "name": "tenant_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "role_access",
+        "name": "role",
+        "type": "member_role",
+        "typeSchema": "public",
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "role_access",
+        "name": "access_item_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "role_access",
+        "name": "granted_by",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "role_access",
+        "name": "granted_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "role_access",
+        "name": "role_access_tenant_role_item_key",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "tenant_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "role",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "access_item_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "role_access",
+        "name": "role_access_tenant_id_tenants_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "tenant_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "tenants",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "role_access",
+        "name": "role_access_access_item_id_access_items_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "access_item_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "access_items",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "role_access",
+        "name": "role_access_granted_by_users_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "granted_by"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "role_access",
+        "name": "role_access_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "role_access",
+        "name": "role_access_not_owner",
+        "value": "\"role\" <> 'owner'",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "role_access",
+        "name": "tenant_isolation",
+        "as": "PERMISSIVE",
+        "for": "ALL",
+        "roles": [
+          "infynix_tenant"
+        ],
+        "using": "\"role_access\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), ''))::uuid",
+        "withCheck": "\"role_access\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), ''))::uuid",
+        "entityType": "policies"
+      }
+    }
+  ]
+}

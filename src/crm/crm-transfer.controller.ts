@@ -16,20 +16,20 @@ export class CrmTransferController {
   constructor(private readonly transfer: CrmTransferService) {}
 
   @Get('pipelines/:id/deal-ids')
-  @Can(CrmPolicy, 'use')
+  @Can(CrmPolicy, 'transfer')
   dealIds(@CurrentActor() actor: Actor, @Param('id', ParseUUIDPipe) id: string, @Query() query: DealIdsQuery) {
     return this.transfer.dealIds(actor, id, query.stageIds);
   }
 
   @Post('deals/transfer')
-  @Can(CrmPolicy, 'manage')
+  @Can(CrmPolicy, 'transfer')
   run(@CurrentActor() actor: Actor, @Body() dto: TransferDealsDto) {
     return this.transfer.run(actor, dto);
   }
 
   /** The board's Select › Delete: up to 500 deals per request; `use`, like deleting one deal. */
   @Post('deals/delete')
-  @Can(CrmPolicy, 'use')
+  @Can(CrmPolicy, 'delete')
   deleteMany(@CurrentActor() actor: Actor, @Body() dto: DeleteDealsDto) {
     return this.transfer.deleteMany(actor, dto);
   }

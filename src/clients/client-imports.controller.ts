@@ -28,33 +28,33 @@ export class ClientImportsController {
   constructor(private readonly imports: ClientImportsService) {}
 
   @Post()
-  @Can(ClientPolicy, 'use')
+  @Can(ClientPolicy, 'importOrAddDeals')
   create(@CurrentActor() actor: Actor, @Body() dto: CreateClientImportDto) {
     return this.imports.create(actor, dto);
   }
 
   /** Summaries only: the rows payload is available on the detail route. */
   @Get()
-  @Can(ClientPolicy, 'use')
+  @Can(ClientPolicy, 'import')
   list(@CurrentActor() actor: Actor) {
     return this.imports.list(actor);
   }
 
   /** Searchable, paged imports. Declared before `:id` so "search" isn't read as an id. */
   @Get('search')
-  @Can(ClientPolicy, 'use')
+  @Can(ClientPolicy, 'importOrAddDeals')
   search(@CurrentActor() actor: Actor, @Query() query: SearchImportsQuery) {
     return this.imports.search(actor, query);
   }
 
   @Get(':id')
-  @Can(ClientPolicy, 'use')
+  @Can(ClientPolicy, 'import')
   get(@CurrentActor() actor: Actor, @Param('id', ParseUUIDPipe) id: string) {
     return this.imports.get(actor, id);
   }
 
   @Patch(':id')
-  @Can(ClientPolicy, 'use')
+  @Can(ClientPolicy, 'renameImport')
   rename(
     @CurrentActor() actor: Actor,
     @Param('id', ParseUUIDPipe) id: string,
@@ -64,7 +64,7 @@ export class ClientImportsController {
   }
 
   @Delete(':id/clients')
-  @Can(ClientPolicy, 'use')
+  @Can(ClientPolicy, 'delete')
   deleteClientChunk(
     @CurrentActor() actor: Actor,
     @Param('id', ParseUUIDPipe) id: string,
@@ -75,7 +75,7 @@ export class ClientImportsController {
 
   @Delete(':id')
   @HttpCode(204)
-  @Can(ClientPolicy, 'use')
+  @Can(ClientPolicy, 'delete')
   async remove(@CurrentActor() actor: Actor, @Param('id', ParseUUIDPipe) id: string) {
     await this.imports.remove(actor, id);
   }

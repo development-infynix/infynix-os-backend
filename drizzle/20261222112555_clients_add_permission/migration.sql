@@ -1,0 +1,20 @@
+-- [hand-written] Clients › Add clients: a permission for the Add client form
+-- (POST /clients), next to Import and Delete (docs/role-permissions.md).
+INSERT INTO "access_items" ("key", "label", "kind", "parent_key", "sort_order") VALUES
+  ('clients.add', 'Add clients', 'action', 'clients', 100)
+ON CONFLICT ("key") DO UPDATE SET
+  "label" = excluded."label",
+  "kind" = excluded."kind",
+  "parent_key" = excluded."parent_key",
+  "sort_order" = excluded."sort_order",
+  "is_active" = true,
+  "updated_at" = now();--> statement-breakpoint
+-- Everyone could add clients before, so Manager and Staff keep it in every
+-- company that already lets the role into Clients. Mirrors DEFAULT_ROLE_ACTIONS.
+INSERT INTO "role_access" ("tenant_id", "role", "access_item_id")
+SELECT ra."tenant_id", ra."role", ai."id"
+FROM "role_access" ra
+JOIN "access_items" menu ON menu."id" = ra."access_item_id" AND menu."key" = 'clients'
+CROSS JOIN "access_items" ai
+WHERE ai."key" = 'clients.add'
+ON CONFLICT DO NOTHING;
