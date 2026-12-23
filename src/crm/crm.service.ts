@@ -16,6 +16,8 @@ import {
   type CrmStage,
   type DealScope,
   CrmRepository,
+  type CrmDealExtras,
+  type CrmDealLog,
 } from './crm.repository.js';
 import type {
   AddDealsDto,
@@ -79,6 +81,21 @@ const toPipelineResponse = (
  * the "CRM id" points at the client, which stays the source of truth for
  * name, email, phone and custom details.
  */
+/** History entries per page (docs/crm-module.md Part 5 H12). */
+const HISTORY_PAGE = 50;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A history cursor is `<createdAt ISO>|<id>`; anything else is a bad request. */
+function decodeHistoryCursor(cursor: string | undefined): { createdAt: string; id: string } | null {
+  if (!cursor) return null;
+  const [createdAt, id] = cursor.split('|');
+  if (!createdAt || !id || !UUID.test(id) || Number.isNaN(Date.parse(createdAt))) {
+    throw new BadRequestException('That history page link is not valid.');
+  }
+  return { createdAt, id };
+}
+
 @Injectable()
 export class CrmService {
   constructor(
@@ -336,13 +353,52 @@ export class CrmService {
     });
   }
 
-  async getDeal(actor: Actor, id: string): Promise<CrmDealCard> {
+  /** The deal drawer: the card plus remarks and where it was copied from. */
+  async getDeal(actor: Actor, id: string): Promise<CrmDealCard & CrmDealExtras> {
     return this.tenantDb.run(actor.tenant.id, async (tx) => {
       const card = await this.crm.dealCard(tx, id);
       if (!card || !(await this.canSeeDeal(tx, actor, card))) {
         throw new NotFoundException('Deal not found');
       }
-      return card;
+      const extras = await this.crm.dealExtras(tx, id);
+      return { ...card, remarks: extras?.remarks ?? null, copiedFrom: extras?.copiedFrom ?? null };
+    });
+  }
+
+  /** Anyone who can see the deal may change its remarks (docs/crm-module.md Part 5 H4). */
+  async updateRemarks(actor: Actor, id: string, remarks: string | null): Promise<{ remarks: string | null }> {
+    const value = remarks?.trim() ? remarks.trim() : null;
+    return this.tenantDb.run(actor.tenant.id, async (tx) => {
+      const deal = await this.crm.findDeal(tx, id);
+      if (!deal || !(await this.canSeeDeal(tx, actor, deal))) {
+        throw new NotFoundException('Deal not found');
+      }
+      if (!(await this.crm.setRemarks(tx, id, value))) throw new NotFoundException('Deal not found');
+      return { remarks: value };
+    });
+  }
+
+  /** A deal's history, newest first, 50 at a time (H12); visible to anyone who can see the deal (H4). */
+  async dealHistory(
+    actor: Actor,
+    id: string,
+    cursor: string | undefined,
+  ): Promise<{ items: CrmDealLog[]; nextCursor: string | null }> {
+    const before = decodeHistoryCursor(cursor);
+    return this.tenantDb.run(actor.tenant.id, async (tx) => {
+      const deal = await this.crm.findDeal(tx, id);
+      if (!deal || !(await this.canSeeDeal(tx, actor, deal))) {
+        throw new NotFoundException('Deal not found');
+      }
+      // The first page catches up on follow-ups the clock has failed (F4).
+      if (!before) await this.crm.failOverdueFollowups(tx, id);
+      const rows = await this.crm.dealHistory(tx, id, HISTORY_PAGE + 1, before);
+      const items = rows.slice(0, HISTORY_PAGE);
+      const last = items[items.length - 1];
+      return {
+        items,
+        nextCursor: rows.length > HISTORY_PAGE && last ? `${last.createdAt}|${last.id}` : null,
+      };
     });
   }
 
@@ -401,6 +457,7 @@ export class CrmService {
           stageId: stage.id,
           clientIds: [client.id],
           createdBy: actor.user.id,
+          origin: 'form',
         });
         if (!added.added) throw new ConflictException(CLIENT_ALREADY_IN_PIPELINE);
         const card = await this.crm.dealCardForClient(tx, pipeline.id, client.id);
@@ -432,6 +489,7 @@ export class CrmService {
         stageId: dto.stageId,
         clientIds: requested,
         createdBy: actor.user.id,
+        origin: dto.origin ?? 'clients',
       });
       if (!result.stageFound) throw new BadRequestException('Stage does not belong to this pipeline');
       return {

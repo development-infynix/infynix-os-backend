@@ -1,0 +1,38 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "3812ceb4-cb42-4c10-8483-d359e9e2db9a",
+  "prevIds": [
+    "ba090ec3-cbbf-45e5-9661-5c0a32a6887f"
+  ],
+  "footprints": [
+    {
+      "statementType": "alter_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "crm_deal_logs"
+      ],
+      "writes": [
+        "s|ck|public.crm_deal_logs.crm_deal_logs_action"
+      ],
+      "reads": [
+        "n|tbl|public.crm_deal_logs",
+        "n|sch|public",
+        "n|col|public.crm_deal_logs.action",
+        "e|col|public.crm_deal_logs.action"
+      ],
+      "sqlHash": "910d70d4868892eb"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"crm_deal_logs\",\"crm_deal_logs_action\"]",
+      "set": {
+        "value": "action IN ('created', 'stage_changed', 'moved', 'added_to_pipeline', 'copied_from', 'owner_changed', 'remarks_updated', 'client_edited', 'followup_scheduled', 'followup_rescheduled', 'followup_edited', 'followup_reassigned', 'followup_completed', 'followup_failed', 'followup_failed_reason', 'followup_cancelled', 'followup_reopened', 'followup_deleted', 'followup_moved_away', 'followup_moved_here')"
+      }
+    }
+  ]
+}

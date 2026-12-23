@@ -7,7 +7,7 @@ import { CrmRepository, type DealScope } from './crm.repository.js';
 import type { DeleteDealsDto, TransferDealsDto } from './dto/crm-transfer.dto.js';
 
 /**
- * Deal transfer (docs/deal-transfer.md): moving deals, chosen by whole
+ * Deal transfer (docs/crm-module.md Part 3): moving deals, chosen by whole
  * stages, to another pipeline, or adding them to it as well.
  */
 @Injectable()

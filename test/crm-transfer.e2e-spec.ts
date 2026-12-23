@@ -1,5 +1,5 @@
 /**
- * Deal transfer (Move) against the real database (docs/deal-transfer.md):
+ * Deal transfer (Move) against the real database (docs/crm-module.md Part 3):
  * deal ids by stage, the one-statement move, landing stage and positions,
  * duplicates, owners by the target's rule, and the error cases. Creates a
  * throwaway company and removes it afterwards.

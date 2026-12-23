@@ -14,7 +14,7 @@ import {
 } from './dto/crm-assignment.dto.js';
 
 /**
- * Deal assignment: /api/v1/crm (docs/user-deals-assignment.md). Reading needs
+ * Deal assignment: /api/v1/crm (docs/crm-module.md Part 2). Reading needs
  * `use`; every change needs `manage` (Owner and managers, until permissions
  * come from System settings).
  */
@@ -67,6 +67,6 @@ export class CrmAssignmentController {
   @Patch('deals/:id/owner')
   @Can(CrmPolicy, 'assign')
   setDealOwner(@CurrentActor() actor: Actor, @Param('id', ParseUUIDPipe) id: string, @Body() dto: DealOwnerDto) {
-    return this.assignment.setDealOwner(actor, id, dto.ownerId ?? null);
+    return this.assignment.setDealOwner(actor, id, dto.ownerId ?? null, dto.confirmFollowups === true);
   }
 }

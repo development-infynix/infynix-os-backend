@@ -1,0 +1,77 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "b3c71d3d-6072-4099-9439-e6efad908b01",
+  "prevIds": [
+    "926f237d-9fc9-45ad-905f-309f52d2838b"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "calendar_events",
+        "reopen_reason"
+      ],
+      "writes": [
+        "s|col|public.calendar_events.reopen_reason",
+        "n|col|public.calendar_events.reopen_reason",
+        "e|col|public.calendar_events.reopen_reason"
+      ],
+      "reads": [
+        "n|tbl|public.calendar_events",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "calendar_events"
+      ],
+      "writes": [
+        "s|ck|public.calendar_events.calendar_events_reopen_reason",
+        "n|ck|public.calendar_events.calendar_events_reopen_reason",
+        "e|ck|public.calendar_events.calendar_events_reopen_reason",
+        "n|con|public.calendar_events.calendar_events_reopen_reason"
+      ],
+      "reads": [
+        "n|tbl|public.calendar_events",
+        "n|sch|public",
+        "n|col|public.calendar_events.type",
+        "n|col|public.calendar_events.reopen_reason"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendar_events",
+        "name": "reopen_reason",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendar_events",
+        "name": "calendar_events_reopen_reason",
+        "value": "\"type\" = 'followup' OR \"reopen_reason\" IS NULL",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

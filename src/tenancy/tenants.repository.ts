@@ -21,6 +21,11 @@ const tenantColumns = {
 export class TenantsRepository {
   constructor(@InjectDrizzle() private readonly db: Database) {}
 
+  /** The organisation name is the company's name: Admin › Manage › Organisation renames it here. */
+  async rename(id: string, name: string): Promise<void> {
+    await this.db.update(tenants).set({ name }).where(eq(tenants.id, id));
+  }
+
   async findById(id: string): Promise<Tenant | null> {
     const [row] = await this.db.select(tenantColumns).from(tenants).where(eq(tenants.id, id));
     return row ?? null;

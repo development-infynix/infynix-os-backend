@@ -50,7 +50,17 @@ export class CreateCalendarEventDto {
   @IsISO8601({ strict: true }, { message: 'deadline must be a date and time.' })
   deadline?: string;
 
-  /** Task: who does it. */
+  /** Follow-up: when to follow up (in the future). */
+  @IsOptional()
+  @IsISO8601({ strict: true }, { message: 'dueAt must be a date and time.' })
+  dueAt?: string;
+
+  /** Follow-up: the CRM deal it's about (F2); it must be owned by the assignee. */
+  @IsOptional()
+  @IsUUID()
+  dealId?: string;
+
+  /** Task / follow-up: who does it. */
   @IsOptional()
   @IsUUID()
   assigneeId?: string;

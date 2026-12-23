@@ -17,12 +17,14 @@ import { roleHasKey } from '../access/permissions.js';
 import { eligibleOwners } from './crm-assignment.repository.js';
 import {
   clients,
+  crmDealLogs,
   crmDeals,
   crmPipelineStages,
   crmPipelineUsers,
   crmPipelines,
   users,
   type CrmAssignmentRule,
+  type CrmDealLogAction,
 } from '../db/schema.js';
 
 export interface CrmPipeline {
@@ -85,6 +87,26 @@ export interface CrmPipelineSummary {
   stages: { id: string; name: string; position: number }[];
 }
 
+/** What the deal drawer shows beyond the card: remarks and where it was copied from. */
+export interface CrmDealExtras {
+  remarks: string | null;
+  /** Set when the deal was made by Add to another pipeline and the original still exists. */
+  copiedFrom: { dealId: string; pipelineId: string; pipelineName: string } | null;
+}
+
+/** Where an added deal came from, shown in its history. */
+export type CrmDealOrigin = 'form' | 'clients' | 'import';
+
+/** One line of a deal's history (docs/crm-module.md Part 5). */
+export interface CrmDealLog {
+  id: string;
+  action: CrmDealLogAction;
+  actorId: string | null;
+  actorName: string | null;
+  details: Record<string, unknown>;
+  createdAt: string;
+}
+
 /** A deal plus the client fields a kanban card shows. */
 export interface CrmDealCard {
   id: string;
@@ -102,7 +124,36 @@ export interface CrmDealCard {
   ownerName: string | null;
   /** How the owner was assigned (rule, tool or a manual pick); null when unassigned. */
   assignmentSource: CrmAssignmentRule | null;
+  /** The deal's active follow-up (at most one), for the card's highlight; null when none. */
+  followup: CrmDealCardFollowup | null;
 }
+
+/** A card's active follow-up: its status (failed once its time has passed) and when it's due. */
+export interface CrmDealCardFollowup {
+  status: 'follow_up' | 'failed' | 'request_cancelation' | 'completed';
+  dueAt: string;
+}
+
+/**
+ * SQL: when the deal's active follow-up is due, or null. Columns sort on it
+ * first (ascending, nulls last): deals with a follow-up lead their stage,
+ * soonest due first; the rest keep their board order.
+ */
+const activeFollowupDue = (dealId: SQL) => sql`(
+  select f.ends_at from calendar_events f
+   where f.deal_id = ${dealId} and f.type = 'followup' and f.deleted_at is null
+     and f.status in ('follow_up', 'failed', 'request_cancelation', 'completed')
+   limit 1)`;
+
+/** SQL: the active follow-up of the deal `dealId`, as JSON, or null (one per deal, so no ordering). */
+const activeFollowupJson = (dealId: SQL) => sql`(
+  select json_build_object(
+           'status', case when f.status = 'follow_up' and f.ends_at <= now() then 'failed' else f.status end,
+           'dueAt', to_json(f.ends_at) #>> '{}')
+    from calendar_events f
+   where f.deal_id = ${dealId} and f.type = 'followup' and f.deleted_at is null
+     and f.status in ('follow_up', 'failed', 'request_cancelation', 'completed')
+   limit 1)`;
 
 const pipelineColumns = {
   id: crmPipelines.id,
@@ -150,6 +201,7 @@ const dealCardColumns = {
   ownerId: crmDeals.ownerId,
   ownerName: users.fullName,
   assignmentSource: crmDeals.assignmentSource,
+  followup: sql<CrmDealCardFollowup | null>`${activeFollowupJson(sql`${crmDeals.id}`)}`,
 };
 
 /** No query filters by tenant: RLS in TenantDb does that. */
@@ -396,6 +448,24 @@ export class CrmRepository {
 
   /* ── Deals ────────────────────────────────────────────────────────────── */
 
+  /**
+   * F4 (docs/crm-module.md Part 6): the deal's follow-ups whose time has passed
+   * are saved as failed before its history is read, so the automatic entries
+   * are there. Their version stays (nobody changed them).
+   */
+  async failOverdueFollowups(tx: TenantTx, dealId: string): Promise<void> {
+    await tx.execute(sql`
+      with failed_now as (
+        update calendar_events
+           set status = 'failed', updated_at = now()
+         where deal_id = ${dealId}::uuid and type = 'followup' and status = 'follow_up'
+           and deleted_at is null and ends_at <= now()
+        returning id, tenant_id
+      )
+      insert into calendar_event_log (tenant_id, event_id, actor_id, action, from_status, to_status, meta)
+      select tenant_id, id, null, 'failed', 'follow_up', 'failed', '{"automatic": true}'::jsonb from failed_now`);
+  }
+
   async findDeal(tx: TenantTx, id: string): Promise<CrmDeal | null> {
     const [row] = await tx
       .select(dealColumns)
@@ -447,6 +517,8 @@ export class CrmRepository {
       stageId?: string;
       clientIds: string[];
       createdBy: string;
+      /** Where the deals come from, for their history: the add form, the Clients page, or an import. */
+      origin: CrmDealOrigin;
     },
   ): Promise<{ stageFound: boolean; found: number; existing: number; added: number }> {
     if (!data.clientIds.length) return { stageFound: true, found: 0, existing: 0, added: 0 };
@@ -480,7 +552,7 @@ export class CrmRepository {
       start as (
         select coalesce(max(d.position) + 1, 0) as p from ${crmDeals} d where d.stage_id = (select id from st)
       ),
-      -- The pipeline's rule picks each new deal's owner (docs/user-deals-assignment.md).
+      -- The pipeline's rule picks each new deal's owner (docs/crm-module.md Part 2).
       -- The row lock queues concurrent adds so round robin never hands out the same turn twice.
       pipe as (
         select assignment_rule as rule, single_user_id as single, round_robin_cursor as cursor
@@ -506,6 +578,10 @@ export class CrmRepository {
                end as owner
           from todo t cross join elig e
       ),
+      -- The history trigger reads the origin; it runs after this statement's rows are in.
+      origin as (
+        select set_config('app.deal_origin', ${data.origin}, true) as v
+      ),
       ins as (
         insert into ${crmDeals} (tenant_id, pipeline_id, stage_id, client_id, position, created_by, owner_id, assignment_source)
         select ${data.tenantId}, ${data.pipelineId}, st.id, o.id,
@@ -513,7 +589,7 @@ export class CrmRepository {
                ${data.createdBy},
                o.owner,
                case when o.owner is not null then (select rule from pipe) end
-          from owned o cross join st
+          from owned o cross join st cross join origin
         on conflict do nothing
         returning 1
       ),
@@ -677,6 +753,7 @@ export class CrmRepository {
       owner_id: string | null;
       owner_name: string | null;
       assignment_source: CrmAssignmentRule | null;
+      followup: CrmDealCardFollowup | null;
     }>(sql`
       select s.id as stage_id, s.tenant_id as stage_tenant_id, s.name as stage_name,
              s.position as stage_position,
@@ -684,7 +761,7 @@ export class CrmRepository {
              ${iso(sql`s.updated_at`)} as stage_updated_at,
              t.total,
              c.id, c.client_id, c.position, c.name, c.email, c.phone, c.custom_details,
-             c.owner_id, c.owner_name, c.assignment_source,
+             c.owner_id, c.owner_name, c.assignment_source, c.followup,
              ${iso(sql`c.created_at`)} as added_at
       from ${crmPipelineStages} s
       cross join lateral (
@@ -693,16 +770,18 @@ export class CrmRepository {
       left join lateral (
         select d.id, d.client_id, d.position, d.created_at,
                cl.name, cl.email, cl.phone, cl.custom_details,
-               d.owner_id, ow.full_name as owner_name, d.assignment_source
+               d.owner_id, ow.full_name as owner_name, d.assignment_source,
+               ${activeFollowupJson(sql`d.id`)} as followup
         from ${crmDeals} d
         join ${clients} cl on cl.id = d.client_id and cl.tenant_id = d.tenant_id
         left join ${users} ow on ow.id = d.owner_id
         where d.stage_id = s.id ${ownedBySql('d', scope)}
-        order by d.position asc, d.created_at desc, d.id desc
+        order by ${activeFollowupDue(sql`d.id`)} asc nulls last, d.position asc, d.created_at desc, d.id desc
         limit ${limit}
       ) c on true
       where s.pipeline_id = ${pipelineId}
-      order by s.position asc, s.id asc, c.position asc, c.created_at desc, c.id desc
+      order by s.position asc, s.id asc, (c.followup ->> 'dueAt')::timestamptz asc nulls last,
+               c.position asc, c.created_at desc, c.id desc
     `);
 
     const stages: CrmStage[] = [];
@@ -740,6 +819,7 @@ export class CrmRepository {
         ownerId: row.owner_id,
         ownerName: row.owner_name,
         assignmentSource: row.assignment_source,
+        followup: row.followup,
       });
     }
     return { stages, columns, totals };
@@ -763,6 +843,7 @@ export class CrmRepository {
       .leftJoin(users, eq(users.id, crmDeals.ownerId))
       .where(and(eq(crmDeals.stageId, stageId), ownedBy(scope)))
       .orderBy(
+        sql`${activeFollowupDue(sql`${crmDeals.id}`)} asc nulls last`,
         asc(crmDeals.position),
         desc(crmDeals.createdAt),
         desc(crmDeals.id),
@@ -772,6 +853,64 @@ export class CrmRepository {
   }
 
   /** The card of `clientId`'s deal in `pipelineId` (a client has at most one per pipeline). */
+  async dealExtras(tx: TenantTx, id: string): Promise<CrmDealExtras | null> {
+    const result = await tx.execute<{
+      remarks: string | null;
+      source_id: string | null;
+      source_pipeline_id: string | null;
+      source_pipeline_name: string | null;
+    }>(sql`
+      select d.remarks, s.id as source_id, s.pipeline_id as source_pipeline_id, p.name as source_pipeline_name
+        from ${crmDeals} d
+        left join ${crmDeals} s on s.id = d.source_deal_id
+        left join ${crmPipelines} p on p.id = s.pipeline_id
+       where d.id = ${id}
+    `);
+    const row = result.rows[0];
+    if (!row) return null;
+    return {
+      remarks: row.remarks,
+      copiedFrom:
+        row.source_id && row.source_pipeline_id
+          ? { dealId: row.source_id, pipelineId: row.source_pipeline_id, pipelineName: row.source_pipeline_name ?? '' }
+          : null,
+    };
+  }
+
+  /** Saves remarks; the history trigger keeps the text it replaces. False when the deal is gone. */
+  async setRemarks(tx: TenantTx, id: string, remarks: string | null): Promise<boolean> {
+    const result = await tx.execute<{ id: string }>(sql`
+      update ${crmDeals} set remarks = ${remarks}, updated_at = now()
+       where id = ${id}
+      returning id
+    `);
+    return result.rows.length > 0;
+  }
+
+  /**
+   * A deal's history, newest first, `limit` per page. Keyset paging on
+   * (created_at, id): `before` is the last entry of the previous page.
+   */
+  async dealHistory(
+    tx: TenantTx,
+    dealId: string,
+    limit: number,
+    before: { createdAt: string; id: string } | null,
+  ): Promise<CrmDealLog[]> {
+    const after = before
+      ? sql`and (l.created_at, l.id) < (${before.createdAt}::timestamptz, ${before.id}::uuid)`
+      : sql``;
+    const result = await tx.execute<CrmDealLog>(sql`
+      select l.id, l.action, l.actor_id as "actorId", l.actor_name as "actorName", l.details,
+             to_char(l.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "createdAt"
+        from ${crmDealLogs} l
+       where l.deal_id = ${dealId} ${after}
+       order by l.created_at desc, l.id desc
+       limit ${limit}
+    `);
+    return result.rows;
+  }
+
   async dealCardForClient(tx: TenantTx, pipelineId: string, clientId: string): Promise<CrmDealCard | null> {
     const [row] = await tx
       .select(dealCardColumns)

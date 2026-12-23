@@ -19,6 +19,7 @@ import { CrmService } from './crm.service.js';
 import {
   AddDealsDto,
   BoardQuery,
+  DealHistoryQuery,
   CreateDealDto,
   CreatePipelineDto,
   CreateStageDto,
@@ -26,6 +27,7 @@ import {
   MoveDealDto,
   ReorderStagesDto,
   StageDealsQuery,
+  UpdateDealRemarksDto,
   UpdatePipelineDto,
   UpdateStageDto,
 } from './dto/crm.dto.js';
@@ -185,6 +187,28 @@ export class CrmController {
   @Can(CrmPolicy, 'add')
   createDeal(@CurrentActor() actor: Actor, @Body() dto: CreateDealDto) {
     return this.crm.createDeal(actor, dto);
+  }
+
+  /** A deal's history, newest first, 50 per page; `?cursor=` is the previous page's nextCursor. */
+  @Get('deals/:id/history')
+  @Can(CrmPolicy, 'use')
+  dealHistory(
+    @CurrentActor() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: DealHistoryQuery,
+  ) {
+    return this.crm.dealHistory(actor, id, query.cursor);
+  }
+
+  /** Replaces the deal's remarks; the old text goes into its history. */
+  @Patch('deals/:id/remarks')
+  @Can(CrmPolicy, 'use')
+  updateRemarks(
+    @CurrentActor() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateDealRemarksDto,
+  ) {
+    return this.crm.updateRemarks(actor, id, dto.remarks);
   }
 
   @Patch('deals/:id')

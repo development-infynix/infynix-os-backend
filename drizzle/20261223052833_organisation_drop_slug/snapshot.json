@@ -1,0 +1,85 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "15b22195-dc36-4118-b3d4-38189dbe7438",
+  "prevIds": [
+    "a1131e5f-646f-4632-897d-f2e87a94cadb"
+  ],
+  "footprints": [
+    {
+      "statementType": "drop_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "organisation_settings"
+      ],
+      "writes": [
+        "s|ck|public.organisation_settings.organisation_settings_slug_lower",
+        "n|ck|public.organisation_settings.organisation_settings_slug_lower",
+        "e|ck|public.organisation_settings.organisation_settings_slug_lower",
+        "n|con|public.organisation_settings.organisation_settings_slug_lower"
+      ],
+      "reads": [
+        "n|tbl|public.organisation_settings",
+        "n|sch|public",
+        "e|col|public.organisation_settings.slug"
+      ]
+    },
+    {
+      "statementType": "drop_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "organisation_settings",
+        "organisation_settings_slug_key"
+      ],
+      "writes": [
+        "s|idx|public.organisation_settings_slug_key",
+        "n|idx|public.organisation_settings_slug_key",
+        "e|idx|public.organisation_settings_slug_key",
+        "n|rel|public.organisation_settings_slug_key"
+      ],
+      "reads": [
+        "n|tbl|public.organisation_settings",
+        "n|sch|public",
+        "e|col|public.organisation_settings.slug"
+      ],
+      "sharedWrites": [
+        "e|uniqueness|public.organisation_settings.slug"
+      ]
+    },
+    {
+      "statementType": "drop_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "organisation_settings",
+        "slug"
+      ],
+      "writes": [
+        "s|col|public.organisation_settings.slug",
+        "n|col|public.organisation_settings.slug",
+        "e|col|public.organisation_settings.slug"
+      ],
+      "reads": [
+        "n|tbl|public.organisation_settings",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"organisation_settings\",\"slug\"]"
+    },
+    {
+      "op": "drop",
+      "key": "indexes\u0000[\"public\",\"organisation_settings_slug_key\"]"
+    },
+    {
+      "op": "drop",
+      "key": "checks\u0000[\"public\",\"organisation_settings\",\"organisation_settings_slug_lower\"]"
+    }
+  ]
+}

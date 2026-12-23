@@ -1,5 +1,5 @@
 /**
- * Deal assignment against the real database (docs/user-deals-assignment.md):
+ * Deal assignment against the real database (docs/crm-module.md Part 2):
  * eligibility, the four rules on new deals, Share/Give, Unassign, Transfer,
  * the access list with its handover, hand-picked owners and the access-list
  * foreign key. Creates a throwaway company and removes it afterwards.

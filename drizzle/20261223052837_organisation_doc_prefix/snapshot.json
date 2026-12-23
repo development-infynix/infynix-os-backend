@@ -1,0 +1,76 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "48d258e4-79eb-43b8-89a5-96f5cbc44b43",
+  "prevIds": [
+    "15b22195-dc36-4118-b3d4-38189dbe7438"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "organisation_settings",
+        "doc_prefix"
+      ],
+      "writes": [
+        "s|col|public.organisation_settings.doc_prefix",
+        "n|col|public.organisation_settings.doc_prefix",
+        "e|col|public.organisation_settings.doc_prefix"
+      ],
+      "reads": [
+        "n|tbl|public.organisation_settings",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "organisation_settings"
+      ],
+      "writes": [
+        "s|ck|public.organisation_settings.organisation_settings_doc_prefix",
+        "n|ck|public.organisation_settings.organisation_settings_doc_prefix",
+        "e|ck|public.organisation_settings.organisation_settings_doc_prefix",
+        "n|con|public.organisation_settings.organisation_settings_doc_prefix"
+      ],
+      "reads": [
+        "n|tbl|public.organisation_settings",
+        "n|sch|public",
+        "n|col|public.organisation_settings.doc_prefix"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organisation_settings",
+        "name": "doc_prefix",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organisation_settings",
+        "name": "organisation_settings_doc_prefix",
+        "value": "\"doc_prefix\" ~ '^[A-Z0-9]{2,6}$'",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

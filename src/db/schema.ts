@@ -336,7 +336,7 @@ export const clients = pgTable.withRLS(
 
 /**
  * How a pipeline picks the owner of new deals, and how a deal's current owner
- * was assigned (see docs/user-deals-assignment.md). `manual` as a source means
+ * was assigned (see docs/crm-module.md Part 2). `manual` as a source means
  * a person picked the owner in the deal drawer.
  */
 export const CRM_ASSIGNMENT_RULES = [
@@ -491,6 +491,13 @@ export const crmDeals = pgTable.withRLS(
     createdBy: uuid('created_by').references((): AnyPgColumn => users.id, {
       onDelete: 'set null',
     }),
+    /** The latest remarks; each replaced text goes into the deal's history. */
+    remarks: text('remarks'),
+    /**
+     * The deal this one was copied from by Add to another pipeline
+     * (docs/crm-module.md Part 5 H1); null for others, or once that deal is deleted.
+     */
+    sourceDealId: uuid('source_deal_id'),
     createdAt: timestamptz('created_at').notNull().defaultNow(),
     updatedAt: timestamptz('updated_at')
       .notNull()
@@ -498,6 +505,12 @@ export const crmDeals = pgTable.withRLS(
       .$onUpdate(() => new Date()),
   },
   (t) => [
+    check('crm_deals_remarks_length', sql`char_length(${t.remarks}) <= 2000`),
+    foreignKey({
+      name: 'crm_deals_source_deal_fk',
+      columns: [t.sourceDealId],
+      foreignColumns: [t.id],
+    }).onDelete('set null'),
     index('crm_deals_stage_position_idx').on(t.stageId, t.position),
     index('crm_deals_pipeline_idx').on(t.pipelineId),
     index('crm_deals_client_id_idx').on(t.clientId),
@@ -546,6 +559,72 @@ export const crmDeals = pgTable.withRLS(
     index('crm_deals_pipeline_unassigned_idx')
       .on(t.pipelineId, t.createdAt, t.id)
       .where(sql`${t.ownerId} is null`),
+    tenantIsolation(t.tenantId),
+  ],
+);
+
+export const CRM_DEAL_LOG_ACTIONS = [
+  'created',
+  'stage_changed',
+  'moved',
+  'added_to_pipeline',
+  'copied_from',
+  'owner_changed',
+  'remarks_updated',
+  'client_edited',
+  // Follow-ups on the deal (docs/crm-module.md Part 6 F10).
+  'followup_scheduled',
+  'followup_rescheduled',
+  'followup_edited',
+  'followup_reassigned',
+  'followup_completed',
+  'followup_failed',
+  'followup_failed_reason',
+  'followup_cancelled',
+  'followup_reopened',
+  'followup_deleted',
+  // A follow-up edited onto another deal: the old deal says where it went, the new one where it came from.
+  'followup_moved_away',
+  'followup_moved_here',
+  // The assignee asks to cancel; the creator or Owner approves (followup_cancelled) or declines.
+  'followup_cancel_requested',
+  'followup_cancel_declined',
+  'followup_cancel_withdrawn',
+  // The creator or Owner approved a completed follow-up: it ends, with its notes and outcome.
+  'followup_approved',
+] as const;
+export type CrmDealLogAction = (typeof CRM_DEAL_LOG_ACTIONS)[number];
+
+/**
+ * A deal's history (docs/crm-module.md Part 5). Written only by the
+ * `crm_deal_log` triggers on crm_deals and clients, in the same statement as
+ * the change; the tenant role may read and insert, never edit. Names are
+ * stored as they were (H6). `actor_id` null with `details.automatic` marks a
+ * change no person made directly.
+ */
+export const crmDealLogs = pgTable.withRLS(
+  'crm_deal_logs',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references((): AnyPgColumn => tenants.id, { onDelete: 'cascade' }),
+    dealId: uuid('deal_id')
+      .notNull()
+      .references((): AnyPgColumn => crmDeals.id, { onDelete: 'cascade' }),
+    action: text().$type<CrmDealLogAction>().notNull(),
+    actorId: uuid('actor_id').references((): AnyPgColumn => users.id, { onDelete: 'set null' }),
+    actorName: text('actor_name'),
+    details: jsonb().notNull().default({}),
+    // clock_timestamp in the trigger: entries of one transaction keep their order.
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    index('crm_deal_logs_deal_created_idx').on(t.dealId, t.createdAt, t.id),
+    check(
+      'crm_deal_logs_action',
+      sql.raw(`action IN (${CRM_DEAL_LOG_ACTIONS.map((a) => `'${a}'`).join(', ')})`),
+    ),
     tenantIsolation(t.tenantId),
   ],
 );
@@ -731,7 +810,11 @@ export type ReportSettingsRow = typeof reportSettings.$inferSelect;
 
 /* ── Calendar (docs/calendar-plan.md) ────────────────────────────────────── */
 
-export const CALENDAR_EVENT_TYPES = ['announcement', 'meeting', 'task'] as const;
+export const CALENDAR_EVENT_TYPES = ['announcement', 'meeting', 'task', 'followup'] as const;
+
+/** Follow-up statuses (docs/crm-module.md Part 6 F3); `failed` is also derived from the clock (F4). */
+export const FOLLOWUP_STATUSES = ['follow_up', 'request_cancelation', 'completed', 'failed', 'cancelled', 'approved'] as const;
+export type FollowupStatus = (typeof FOLLOWUP_STATUSES)[number];
 
 /** Stored task statuses (decision T1; `failed` and an ended hold are also derived on read, T8). */
 export const TASK_STATUSES = [
@@ -764,11 +847,11 @@ export const calendarEvents = pgTable.withRLS(
     type: text().notNull().$type<CalendarEventType>(),
     title: text().notNull(),
     description: text(),
-    /** Announcements and meetings: scheduled | cancelled. Tasks: a TaskStatus. */
+    /** Announcements and meetings: scheduled | cancelled. Tasks: a TaskStatus. Follow-ups: a FollowupStatus. */
     status: text()
       .notNull()
       .default('scheduled')
-      .$type<'scheduled' | 'cancelled' | TaskStatus>(),
+      .$type<'scheduled' | 'cancelled' | TaskStatus | FollowupStatus>(),
     startsAt: timestamptz('starts_at').notNull(),
     endsAt: timestamptz('ends_at').notNull(),
     /** Meeting only: a room, an address or a link. */
@@ -789,6 +872,12 @@ export const calendarEvents = pgTable.withRLS(
     /** A pending request for more time (one at a time). */
     extensionUntil: timestamptz('extension_until'),
     extensionReason: text('extension_reason'),
+    /** Follow-up only: the deal it's about (F2). Deleting the deal deletes its follow-ups (F14). */
+    dealId: uuid('deal_id').references((): AnyPgColumn => crmDeals.id, { onDelete: 'cascade' }),
+    /** Follow-up only: why it failed (by hand, or the assignee's reason afterwards, F13). */
+    failedReason: text('failed_reason'),
+    /** Follow-up only: why the Owner reopened it (optional). */
+    reopenReason: text('reopen_reason'),
     /** Optimistic concurrency: an edit names the version it read. */
     version: integer().notNull().default(1),
     createdBy: uuid('created_by'),
@@ -821,9 +910,16 @@ export const calendarEvents = pgTable.withRLS(
       columns: [t.tenantId, t.assigneeId],
       foreignColumns: [users.tenantId, users.id],
     }).onDelete('set null'),
+    index('calendar_events_deal_idx').on(t.dealId),
+    // One active follow-up per deal: open, or completed and waiting for approval.
+    uniqueIndex('calendar_events_one_active_followup')
+      .on(t.dealId)
+      .where(
+        sql`${t.type} = 'followup' AND ${t.deletedAt} IS NULL AND ${t.status} IN ('follow_up', 'failed', 'request_cancelation', 'completed')`,
+      ),
     check(
       'calendar_events_type_valid',
-      sql`${t.type} IN ('announcement', 'meeting', 'task')`,
+      sql`${t.type} IN ('announcement', 'meeting', 'task', 'followup')`,
     ),
     check(
       'calendar_events_status_valid',
@@ -832,6 +928,7 @@ export const calendarEvents = pgTable.withRLS(
         OR (${t.type} = 'task' AND ${t.status} IN (
           'assigned', 'progress', 'on_review', 'on_hold', 'request_cancelation', 'cancelled', 'failed', 'completed'
         ))
+        OR (${t.type} = 'followup' AND ${t.status} IN ('follow_up', 'request_cancelation', 'completed', 'failed', 'cancelled', 'approved'))
       )`,
     ),
     check(
@@ -849,6 +946,8 @@ export const calendarEvents = pgTable.withRLS(
           AND ${t.visibility} IN ('open', 'private') AND ${t.priority} IS NULL)
         OR (${t.type} = 'task' AND ${t.location} IS NULL AND ${t.visibility} IS NULL
           AND ${t.priority} IN ('low', 'medium', 'high', 'urgent'))
+        OR (${t.type} = 'followup' AND ${t.location} IS NULL AND ${t.visibility} IS NULL
+          AND ${t.priority} IS NULL)
       )`,
     ),
     // A hold always has an end; workflow fields belong to tasks only.
@@ -857,6 +956,13 @@ export const calendarEvents = pgTable.withRLS(
       sql`(${t.status} <> 'on_hold' OR ${t.holdUntil} IS NOT NULL)`,
     ),
     check('calendar_events_reject_count', sql`${t.rejectCount} >= 0`),
+    // Exactly follow-ups carry a deal (F2); only they have a failed reason.
+    check(
+      'calendar_events_followup_deal',
+      sql`(${t.type} = 'followup') = (${t.dealId} IS NOT NULL)`,
+    ),
+    check('calendar_events_failed_reason', sql`${t.type} = 'followup' OR ${t.failedReason} IS NULL`),
+    check('calendar_events_reopen_reason', sql`${t.type} = 'followup' OR ${t.reopenReason} IS NULL`),
     tenantIsolation(t.tenantId),
   ],
 );
@@ -932,3 +1038,42 @@ export const calendarEventLog = pgTable.withRLS(
 );
 
 export type CalendarEventRow = typeof calendarEvents.$inferSelect;
+
+/**
+ * A company's organisation profile (Admin › Manage › Organisation): one row
+ * per company. The organisation name is `tenants.name`, not a copy here.
+ * The document prefix (like INF) starts the company's invoice, receipt and
+ * payment numbers (INF-0001); stored upper-case without the hyphen. The logo is a key on the files disk, served
+ * through signed links only.
+ */
+export const organisationSettings = pgTable.withRLS(
+  'organisation_settings',
+  {
+    tenantId: uuid('tenant_id')
+      .primaryKey()
+      .references((): AnyPgColumn => tenants.id, { onDelete: 'cascade' }),
+    gstin: text('gstin'),
+    docPrefix: text('doc_prefix'),
+    address: text('address'),
+    pinCode: text('pin_code'),
+    /** GST state code, two digits: 32 is Kerala. */
+    stateCode: text('state_code').notNull().default('32'),
+    logoKey: text('logo_key'),
+    logoName: text('logo_name'),
+    logoSize: integer('logo_size'),
+    logoContentType: text('logo_content_type'),
+    updatedBy: uuid('updated_by').references((): AnyPgColumn => users.id, { onDelete: 'set null' }),
+    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    check('organisation_settings_doc_prefix', sql`${t.docPrefix} ~ '^[A-Z0-9]{2,6}$'`),
+    check('organisation_settings_state_code', sql`${t.stateCode} ~ '^[0-9]{2}$'`),
+    check(
+      'organisation_settings_logo_shape',
+      sql`(${t.logoKey} IS NULL) = (${t.logoName} IS NULL)
+          AND (${t.logoKey} IS NULL) = (${t.logoSize} IS NULL)
+          AND (${t.logoKey} IS NULL) = (${t.logoContentType} IS NULL)`,
+    ),
+    tenantIsolation(t.tenantId),
+  ],
+);

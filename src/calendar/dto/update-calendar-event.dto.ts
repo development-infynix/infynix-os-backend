@@ -15,6 +15,7 @@ import {
 } from 'class-validator';
 import { TASK_PRIORITIES } from '../../db/schema.js';
 import { TASK_ACTIONS } from '../task-workflow.js';
+import { FOLLOWUP_ACTIONS } from '../followup-rules.js';
 import { MAX_DURATION_MINUTES } from './create-calendar-event.dto.js';
 
 /**
@@ -34,7 +35,7 @@ export class UpdateCalendarEventDto {
    * the fields its rule lists.
    */
   @IsOptional()
-  @IsIn([...new Set(['cancel', 'restore', ...TASK_ACTIONS])])
+  @IsIn([...new Set(['cancel', 'restore', ...TASK_ACTIONS, ...FOLLOWUP_ACTIONS])])
   action?: string;
 
   @IsOptional()
@@ -127,4 +128,28 @@ export class UpdateCalendarEventDto {
   @IsString()
   @MaxLength(2000)
   extensionReason?: string;
+
+  /* ---- Follow-up fields ---- */
+
+  /** Edit, reschedule or reopen: the new follow-up time. */
+  @IsOptional()
+  @IsISO8601({ strict: true }, { message: 'dueAt must be a date and time.' })
+  dueAt?: string;
+
+  /** Mark failed, or the assignee's reason on a failed one. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  failedReason?: string;
+
+  /** Reopen (Owner): why, optional. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  reopenReason?: string;
+
+  /** Follow-up edit: another deal (with `assigneeId`, its owner), picked as when creating. */
+  @IsOptional()
+  @IsUUID()
+  dealId?: string;
 }

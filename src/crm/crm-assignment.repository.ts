@@ -310,6 +310,30 @@ export class CrmAssignmentRepository {
     return result.rows;
   }
 
+  /**
+   * Open follow-ups (follow_up or failed) on the deals an owner change would
+   * touch (F15): one deal, or one person's / one source's deals in a pipeline.
+   */
+  async openFollowups(
+    tx: TenantTx,
+    where: { dealId: string; newOwner: string | null } | { pipelineId: string; from: string[] | string | null; source?: CrmAssignmentRule | null; to: string | null },
+  ): Promise<number> {
+    const match =
+      'dealId' in where
+        ? sql`d.id = ${where.dealId} and d.owner_id is distinct from ${where.newOwner}::uuid`
+        : sql`d.pipeline_id = ${where.pipelineId} and d.owner_id is not null
+            ${Array.isArray(where.from) ? sql`and d.owner_id = any(${uuidArray(where.from)})` : where.from ? sql`and d.owner_id = ${where.from}` : sql``}
+            ${where.source ? sql`and d.assignment_source = ${where.source}` : sql``}
+            ${where.to ? sql`and d.owner_id <> ${where.to}` : sql``}`;
+    const result = await tx.execute<{ n: number }>(sql`
+      select count(*)::int as n
+        from calendar_events e join ${crmDeals} d on d.id = e.deal_id
+       where ${match}
+         and e.type = 'followup' and e.deleted_at is null and e.status in ('follow_up', 'failed', 'request_cancelation')
+    `);
+    return result.rows[0]?.n ?? 0;
+  }
+
   /** Deals owned in this pipeline by people who are about to leave its list. */
   async dealsOwnedBy(tx: TenantTx, pipelineId: string, userIds: string[]): Promise<{ userId: string; n: number }[]> {
     if (!userIds.length) return [];

@@ -1,0 +1,2 @@
+ALTER TABLE "organisation_settings" ADD COLUMN "doc_prefix" text;--> statement-breakpoint
+ALTER TABLE "organisation_settings" ADD CONSTRAINT "organisation_settings_doc_prefix" CHECK ("doc_prefix" ~ '^[A-Z0-9]{2,6}$');

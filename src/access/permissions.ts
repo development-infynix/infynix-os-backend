@@ -30,10 +30,11 @@ export const DEFAULT_ROLE_ACTIONS: Record<EditableRole, readonly string[]> = {
     'calendar.task',
     'calendar.meeting',
     'calendar.announcement',
+    'calendar.followup',
     'reports.post',
     'reports.view_staff',
   ],
-  staff: ['crm.add', 'crm.delete', 'clients.add', 'clients.import', 'clients.delete', 'clients.select', 'calendar.task', 'calendar.meeting', 'reports.post'],
+  staff: ['crm.add', 'crm.delete', 'clients.add', 'clients.import', 'clients.delete', 'clients.select', 'calendar.task', 'calendar.meeting', 'calendar.followup', 'reports.post'],
 };
 
 const textArray = (values: readonly string[]) =>

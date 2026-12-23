@@ -28,7 +28,7 @@ export interface MoveResult {
   skipped: { dealId: string; clientName: string }[];
 }
 
-/** Moving deals between pipelines (docs/deal-transfer.md). RLS scopes everything to the company. */
+/** Moving deals between pipelines (docs/crm-module.md Part 3). RLS scopes everything to the company. */
 @Injectable()
 export class CrmTransferRepository {
   /**
@@ -251,7 +251,7 @@ export class CrmTransferRepository {
          )
       ),
       todo as (
-        select o.client_id, (row_number() over (order by o.ord) - 1)::int as i
+        select o.id as source_id, o.client_id, (row_number() over (order by o.ord) - 1)::int as i
           from ordered o
          where o.id not in (select id from dup)
       ),
@@ -263,7 +263,7 @@ export class CrmTransferRepository {
           from (${eligibleOwners(sql`${data.targetPipelineId}`)}) e
       ),
       owned as (
-        select t.client_id, t.i,
+        select t.source_id, t.client_id, t.i,
                case (select rule from tgt)
                  when 'single_user' then case when (select single from tgt) = any(e.ids) then (select single from tgt) end
                  when 'round_robin' then case when cardinality(e.ids) > 0
@@ -272,12 +272,14 @@ export class CrmTransferRepository {
           from todo t cross join elig e
       ),
       ins as (
-        insert into ${crmDeals} (tenant_id, pipeline_id, stage_id, client_id, position, created_by, owner_id, assignment_source)
+        -- source_deal_id: the history trigger logs "Copied from" on the new deal and "Added to" on the original.
+        insert into ${crmDeals} (tenant_id, pipeline_id, stage_id, client_id, position, created_by, owner_id, assignment_source, source_deal_id)
         select ${data.tenantId}, ${data.targetPipelineId}, st.id, o.client_id,
                (select p from start) + o.i,
                ${data.createdBy},
                o.owner,
-               case when o.owner is not null then (select rule from tgt) end
+               case when o.owner is not null then (select rule from tgt) end,
+               o.source_id
           from owned o cross join st
         -- A client added to the target a moment ago: skipped, not an error.
         on conflict do nothing

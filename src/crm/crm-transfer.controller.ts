@@ -7,7 +7,7 @@ import { CrmPolicy } from './crm.policy.js';
 import { DealIdsQuery, DeleteDealsDto, TransferDealsDto } from './dto/crm-transfer.dto.js';
 
 /**
- * Deal transfer: /api/v1/crm (docs/deal-transfer.md). Listing a stage's deal
+ * Deal transfer: /api/v1/crm (docs/crm-module.md Part 3). Listing a stage's deal
  * ids needs `use`; transferring needs `manage` (Owner and managers, until
  * permissions come from System settings).
  */

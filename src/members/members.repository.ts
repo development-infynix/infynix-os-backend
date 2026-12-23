@@ -104,7 +104,7 @@ export class MembersRepository {
 
   async remove(tx: TenantTx, id: string): Promise<void> {
     // A pipeline whose single-user target is leaving switches to manual
-    // (docs/user-deals-assignment.md, D5). Their deals are unassigned by the
+    // (docs/crm-module.md Part 2, D5). Their deals are unassigned by the
     // access-list foreign key when the user (and so their list rows) goes.
     await tx
       .update(crmPipelines)

@@ -4,9 +4,29 @@ The company's own profile: name, registrations, address, banking, branding and
 invoice defaults, set once per company and used by the app, Invoices and
 Payments. Item planned 23 Dec 2026.
 
-- **Status:** planned, not built.
-- **Where:** Admin › **Manage** (the Roles tab renamed), Owner card only.
-- **Related:** [role-permissions.md](role-permissions.md), [clients-module.md](clients-module.md), [crm-phase2-plan.md](crm-phase2-plan.md)
+- **Status:** first cut built 23 Dec 2026 (see "First cut" below); the rest of this plan is still to come, field by field as the owner asks.
+- **Where:** Admin › Users › **Manage** (the Roles tab renamed). The Owner card is replaced by an **Organisation** card that opens the Organisation settings drawer; Manager and Staff keep their permission cards, each with its own look.
+- **Related:** [role-permissions.md](role-permissions.md), [clients-module.md](clients-module.md), [crm-todo.md](crm-todo.md)
+
+---
+
+## First cut (built)
+
+Only these fields, by the owner's choice; more come later.
+
+| Field | Rule |
+|---|---|
+| Organisation name | Required, ≤120. It *is* `tenants.name` (renamed there, not copied). |
+| GSTIN | Optional. 15 characters, the GSTN shape, starts with the chosen state's code, and its check character must match. Stored upper-case. |
+| Document prefix | Optional. 2–6 capital letters or digits, starting with a letter (like `INF`), stored without the hyphen; numbers read `INF-0001` for invoices, receipts and payments. Only needs to be unique within the company, so no global index. Replaces the earlier "invoice slug" (public-link) idea. The drawer suggests one from the name (initials, or the first three letters). |
+| Logo | PNG, JPEG, WebP or SVG, ≤512 KB. An SVG is stored as-is but refused if it has scripts, event handlers, embedded pages, DOCTYPE/entities or links to other sites (`svgProblem`); the app shows logos only in `<img>`, and links download rather than display. Stored at `tenants/<id>/organisation/logo-<uuid>.<ext>`; served by 15-minute signed links; the old file is deleted on replace/remove. Uploads straight away, apart from Save. |
+| Address | Optional, ≤500. |
+| PIN code | Optional, 6 digits. |
+| State | Any Indian state or UT by GST code, default Kerala (32). Country is India. |
+
+- **Table:** `organisation_settings` (one row per company, RLS, created on first save; tenant role has SELECT, INSERT, UPDATE).
+- **API (Owner only, `TenantPolicy.administer`):** `GET /organisation`, `PATCH /organisation` (whole profile), `POST /organisation/logo` (multipart `file`), `DELETE /organisation/logo`.
+- **Code:** `src/organisation/` (rules + spec, repository, service, controller); frontend `lib/organisation.ts`, `admin/components/OrganisationDrawer.tsx`, cards in `RolesPanel.tsx`.
 
 ---
 

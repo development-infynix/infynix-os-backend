@@ -1,0 +1,338 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "ba090ec3-cbbf-45e5-9661-5c0a32a6887f",
+  "prevIds": [
+    "2e466323-63d3-44fc-b9a0-7328cffa6b3a"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "calendar_events",
+        "deal_id"
+      ],
+      "writes": [
+        "s|col|public.calendar_events.deal_id",
+        "n|col|public.calendar_events.deal_id",
+        "e|col|public.calendar_events.deal_id"
+      ],
+      "reads": [
+        "n|tbl|public.calendar_events",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "calendar_events",
+        "failed_reason"
+      ],
+      "writes": [
+        "s|col|public.calendar_events.failed_reason",
+        "n|col|public.calendar_events.failed_reason",
+        "e|col|public.calendar_events.failed_reason"
+      ],
+      "reads": [
+        "n|tbl|public.calendar_events",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "calendar_events",
+        "calendar_events_deal_idx"
+      ],
+      "writes": [
+        "s|idx|public.calendar_events_deal_idx",
+        "n|idx|public.calendar_events_deal_idx",
+        "e|idx|public.calendar_events_deal_idx",
+        "n|rel|public.calendar_events_deal_idx"
+      ],
+      "reads": [
+        "n|tbl|public.calendar_events",
+        "n|sch|public",
+        "n|col|public.calendar_events.deal_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "calendar_events"
+      ],
+      "writes": [
+        "s|fk|public.calendar_events.calendar_events_deal_id_crm_deals_id_fkey",
+        "n|fk|public.calendar_events.calendar_events_deal_id_crm_deals_id_fkey",
+        "e|fk|public.calendar_events.calendar_events_deal_id_crm_deals_id_fkey",
+        "n|con|public.calendar_events.calendar_events_deal_id_crm_deals_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.calendar_events",
+        "n|sch|public",
+        "n|tbl|public.crm_deals",
+        "n|sch|public",
+        "n|col|public.calendar_events.deal_id",
+        "n|col|public.crm_deals.id",
+        "e|uniqueness|public.crm_deals.id"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "calendar_events"
+      ],
+      "writes": [
+        "s|ck|public.calendar_events.calendar_events_followup_deal",
+        "n|ck|public.calendar_events.calendar_events_followup_deal",
+        "e|ck|public.calendar_events.calendar_events_followup_deal",
+        "n|con|public.calendar_events.calendar_events_followup_deal"
+      ],
+      "reads": [
+        "n|tbl|public.calendar_events",
+        "n|sch|public",
+        "n|col|public.calendar_events.type",
+        "n|col|public.calendar_events.deal_id"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "calendar_events"
+      ],
+      "writes": [
+        "s|ck|public.calendar_events.calendar_events_failed_reason",
+        "n|ck|public.calendar_events.calendar_events_failed_reason",
+        "e|ck|public.calendar_events.calendar_events_failed_reason",
+        "n|con|public.calendar_events.calendar_events_failed_reason"
+      ],
+      "reads": [
+        "n|tbl|public.calendar_events",
+        "n|sch|public",
+        "n|col|public.calendar_events.type",
+        "n|col|public.calendar_events.failed_reason"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "calendar_events"
+      ],
+      "writes": [
+        "s|ck|public.calendar_events.calendar_events_type_valid"
+      ],
+      "reads": [
+        "n|tbl|public.calendar_events",
+        "n|sch|public",
+        "n|col|public.calendar_events.type",
+        "e|col|public.calendar_events.type"
+      ],
+      "sqlHash": "af4e722322814520"
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "calendar_events"
+      ],
+      "writes": [
+        "s|ck|public.calendar_events.calendar_events_status_valid"
+      ],
+      "reads": [
+        "n|tbl|public.calendar_events",
+        "n|sch|public",
+        "n|col|public.calendar_events.type",
+        "n|col|public.calendar_events.status",
+        "e|col|public.calendar_events.type",
+        "e|col|public.calendar_events.status"
+      ],
+      "sqlHash": "b4d024e225e0393c"
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "calendar_events"
+      ],
+      "writes": [
+        "s|ck|public.calendar_events.calendar_events_type_shape"
+      ],
+      "reads": [
+        "n|tbl|public.calendar_events",
+        "n|sch|public",
+        "n|col|public.calendar_events.type",
+        "n|col|public.calendar_events.description",
+        "n|col|public.calendar_events.location",
+        "n|col|public.calendar_events.visibility",
+        "n|col|public.calendar_events.priority",
+        "e|col|public.calendar_events.type",
+        "e|col|public.calendar_events.description",
+        "e|col|public.calendar_events.location",
+        "e|col|public.calendar_events.visibility",
+        "e|col|public.calendar_events.priority"
+      ],
+      "sqlHash": "4cfb1eb375122753"
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "crm_deal_logs"
+      ],
+      "writes": [
+        "s|ck|public.crm_deal_logs.crm_deal_logs_action"
+      ],
+      "reads": [
+        "n|tbl|public.crm_deal_logs",
+        "n|sch|public",
+        "n|col|public.crm_deal_logs.action",
+        "e|col|public.crm_deal_logs.action"
+      ],
+      "sqlHash": "5a742e4570af034e"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendar_events",
+        "name": "deal_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendar_events",
+        "name": "failed_reason",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendar_events",
+        "name": "calendar_events_deal_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "deal_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendar_events",
+        "name": "calendar_events_deal_id_crm_deals_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "deal_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "crm_deals",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendar_events",
+        "name": "calendar_events_followup_deal",
+        "value": "(\"type\" = 'followup') = (\"deal_id\" IS NOT NULL)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendar_events",
+        "name": "calendar_events_failed_reason",
+        "value": "\"type\" = 'followup' OR \"failed_reason\" IS NULL",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"calendar_events\",\"calendar_events_type_valid\"]",
+      "set": {
+        "value": "\"type\" IN ('announcement', 'meeting', 'task', 'followup')"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"calendar_events\",\"calendar_events_status_valid\"]",
+      "set": {
+        "value": "(\n        (\"type\" IN ('announcement', 'meeting') AND \"status\" IN ('scheduled', 'cancelled'))\n        OR (\"type\" = 'task' AND \"status\" IN (\n          'assigned', 'progress', 'on_review', 'on_hold', 'request_cancelation', 'cancelled', 'failed', 'completed'\n        ))\n        OR (\"type\" = 'followup' AND \"status\" IN ('follow_up', 'completed', 'failed', 'cancelled'))\n      )"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"calendar_events\",\"calendar_events_type_shape\"]",
+      "set": {
+        "value": "(\n        (\"type\" = 'announcement' AND \"description\" IS NOT NULL\n          AND \"location\" IS NULL AND \"visibility\" IS NULL AND \"priority\" IS NULL)\n        OR (\"type\" = 'meeting' AND \"location\" IS NOT NULL\n          AND \"visibility\" IN ('open', 'private') AND \"priority\" IS NULL)\n        OR (\"type\" = 'task' AND \"location\" IS NULL AND \"visibility\" IS NULL\n          AND \"priority\" IN ('low', 'medium', 'high', 'urgent'))\n        OR (\"type\" = 'followup' AND \"location\" IS NULL AND \"visibility\" IS NULL\n          AND \"priority\" IS NULL)\n      )"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"crm_deal_logs\",\"crm_deal_logs_action\"]",
+      "set": {
+        "value": "action IN ('created', 'stage_changed', 'moved', 'added_to_pipeline', 'copied_from', 'owner_changed', 'remarks_updated', 'client_edited', 'followup_scheduled', 'followup_rescheduled', 'followup_edited', 'followup_reassigned', 'followup_completed', 'followup_failed', 'followup_failed_reason', 'followup_cancelled', 'followup_reopened', 'followup_deleted')"
+      }
+    }
+  ]
+}

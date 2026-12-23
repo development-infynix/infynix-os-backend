@@ -5,6 +5,7 @@ import {
   ArrayUnique,
   IsArray,
   IsEmail,
+  IsIn,
   IsInt,
   IsObject,
   IsOptional,
@@ -14,6 +15,7 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateIf,
 } from 'class-validator';
 
 const trim = ({ value }: { value: unknown }) =>
@@ -211,4 +213,25 @@ export class AddDealsDto {
   @ArrayUnique()
   @IsUUID('all', { each: true })
   clientIds: string[];
+
+  /** For the deals' history: picked on the Clients page (default) or added from an import. */
+  @IsOptional()
+  @IsIn(['clients', 'import'])
+  origin?: 'clients' | 'import';
+}
+
+/** PATCH deals/:id/remarks: the new remarks; empty or null clears them. */
+export class UpdateDealRemarksDto {
+  @ValidateIf((_o, value) => value !== null)
+  @IsString()
+  @MaxLength(2000, { message: 'Remarks can be at most 2000 characters.' })
+  remarks!: string | null;
+}
+
+/** ?cursor=: where the next page of a deal's history starts (the previous page's nextCursor). */
+export class DealHistoryQuery {
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  cursor?: string;
 }

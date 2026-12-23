@@ -1,0 +1,109 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "f9227ff1-dc62-44e2-83c9-eda1e9fd25ec",
+  "prevIds": [
+    "b3c71d3d-6072-4099-9439-e6efad908b01"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "calendar_events",
+        "calendar_events_one_active_followup"
+      ],
+      "writes": [
+        "s|idx|public.calendar_events_one_active_followup",
+        "n|idx|public.calendar_events_one_active_followup",
+        "e|idx|public.calendar_events_one_active_followup",
+        "n|rel|public.calendar_events_one_active_followup"
+      ],
+      "reads": [
+        "n|tbl|public.calendar_events",
+        "n|sch|public",
+        "n|col|public.calendar_events.deal_id"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "calendar_events"
+      ],
+      "writes": [
+        "s|ck|public.calendar_events.calendar_events_status_valid"
+      ],
+      "reads": [
+        "n|tbl|public.calendar_events",
+        "n|sch|public",
+        "n|col|public.calendar_events.type",
+        "n|col|public.calendar_events.status",
+        "e|col|public.calendar_events.type",
+        "e|col|public.calendar_events.status"
+      ],
+      "sqlHash": "b8febd3845a47ef0"
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "crm_deal_logs"
+      ],
+      "writes": [
+        "s|ck|public.crm_deal_logs.crm_deal_logs_action"
+      ],
+      "reads": [
+        "n|tbl|public.crm_deal_logs",
+        "n|sch|public",
+        "n|col|public.crm_deal_logs.action",
+        "e|col|public.crm_deal_logs.action"
+      ],
+      "sqlHash": "a58e9b21cc376a04"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendar_events",
+        "name": "calendar_events_one_active_followup",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "deal_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": "\"type\" = 'followup' AND \"deleted_at\" IS NULL AND \"status\" IN ('follow_up', 'failed', 'request_cancelation', 'completed')",
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"calendar_events\",\"calendar_events_status_valid\"]",
+      "set": {
+        "value": "(\n        (\"type\" IN ('announcement', 'meeting') AND \"status\" IN ('scheduled', 'cancelled'))\n        OR (\"type\" = 'task' AND \"status\" IN (\n          'assigned', 'progress', 'on_review', 'on_hold', 'request_cancelation', 'cancelled', 'failed', 'completed'\n        ))\n        OR (\"type\" = 'followup' AND \"status\" IN ('follow_up', 'request_cancelation', 'completed', 'failed', 'cancelled', 'approved'))\n      )"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"crm_deal_logs\",\"crm_deal_logs_action\"]",
+      "set": {
+        "value": "action IN ('created', 'stage_changed', 'moved', 'added_to_pipeline', 'copied_from', 'owner_changed', 'remarks_updated', 'client_edited', 'followup_scheduled', 'followup_rescheduled', 'followup_edited', 'followup_reassigned', 'followup_completed', 'followup_failed', 'followup_failed_reason', 'followup_cancelled', 'followup_reopened', 'followup_deleted', 'followup_moved_away', 'followup_moved_here', 'followup_cancel_requested', 'followup_cancel_declined', 'followup_cancel_withdrawn', 'followup_approved')"
+      }
+    }
+  ]
+}

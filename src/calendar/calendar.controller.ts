@@ -67,6 +67,44 @@ export class CalendarController {
     return this.calendar.people(actor, (q ?? '').trim().slice(0, 100), parsed, purpose === 'assign');
   }
 
+  /** Follow-up form (docs/crm-module.md Part 6 §3): pipelines, then assignees, then deals. */
+  @Get('followup/pipelines')
+  @Can(CalendarPolicy, 'use')
+  followupPipelines(@CurrentActor() actor: Actor) {
+    return this.calendar.followupPipelines(actor);
+  }
+
+  /** One deal's follow-ups (the deal drawer). */
+  @Get('followup/deal/:dealId')
+  @Can(CalendarPolicy, 'use')
+  dealFollowups(@CurrentActor() actor: Actor, @Param('dealId', ParseUUIDPipe) dealId: string) {
+    return this.calendar.dealFollowups(actor, dealId);
+  }
+
+  @Get('followup/assignees')
+  @Can(CalendarPolicy, 'use')
+  followupAssignees(@CurrentActor() actor: Actor, @Query('pipelineId', ParseUUIDPipe) pipelineId: string) {
+    return this.calendar.followupAssignees(actor, pipelineId);
+  }
+
+  @Get('followup/deals')
+  @Can(CalendarPolicy, 'use')
+  followupDeals(
+    @CurrentActor() actor: Actor,
+    @Query('pipelineId', ParseUUIDPipe) pipelineId: string,
+    @Query('assigneeId', ParseUUIDPipe) assigneeId: string,
+    @Query('q') q?: string,
+  ) {
+    return this.calendar.followupDeals(actor, pipelineId, assigneeId, (q ?? '').trim().slice(0, 100), 20);
+  }
+
+  /** A follow-up's or a task's own history. */
+  @Get(':id/history')
+  @Can(CalendarPolicy, 'use')
+  eventHistory(@CurrentActor() actor: Actor, @Param('id', ParseUUIDPipe) id: string) {
+    return this.calendar.eventHistory(actor, id);
+  }
+
   @Get(':id')
   @Can(CalendarPolicy, 'use')
   findOne(

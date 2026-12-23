@@ -73,6 +73,7 @@ const card = (overrides: Partial<CrmDealCard> = {}): CrmDealCard => ({
   pipelineId: 'p1',
   stageId: 's1',
   clientId: 'c1',
+  followup: null,
   position: 0,
   name: 'Acme',
   email: 'a@b.co',
@@ -127,6 +128,7 @@ describe('CrmService', () => {
   const dealIdsInStage = vi.fn<CrmRepository['dealIdsInStage']>();
   const removeDeal = vi.fn<CrmRepository['removeDeal']>();
   const dealCard = vi.fn<CrmRepository['dealCard']>();
+  const dealExtras = vi.fn<CrmRepository['dealExtras']>(async () => ({ remarks: null, copiedFrom: null }));
   /** The card read after a form add: the tests set it through `dealCard`. */
   const dealCardForClient = vi.fn<CrmRepository['dealCardForClient']>((_tx, _p, _c) => dealCard(tx, 'by-client'));
   const countDealsInStage = vi.fn<CrmRepository['countDealsInStage']>();
@@ -206,6 +208,7 @@ describe('CrmService', () => {
         dealIdsInStage,
         removeDeal,
         dealCard,
+        dealExtras,
         dealCardForClient,
         countDealsInStage,
         removeStage,
@@ -291,6 +294,7 @@ describe('CrmService', () => {
       stageId: 's1',
       clientIds: ['c1'],
       createdBy: 'u1',
+      origin: 'form',
     });
     expect(result).toEqual({ ...expected, existingClient: false });
   });
@@ -646,6 +650,7 @@ describe('CrmService', () => {
       stageId: undefined,
       clientIds: ['c1', 'c2', 'c3', 'c9'],
       createdBy: 'u1',
+      origin: 'clients',
     });
     expect(result).toEqual({ added: 2, alreadyInPipeline: 1, notFound: 1 });
   });

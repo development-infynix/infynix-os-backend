@@ -328,6 +328,8 @@ export function buildTaskEdit(
   const status = taskStatusAt(task, now);
   const patch: TaskPatch = catchUp(task, status);
   const changed: string[] = [];
+  // What each field was and became, for the task's History ("changed the deadline from … to …").
+  const changes: Record<string, { from: unknown; to: unknown }> = {};
 
   if (input.title !== undefined) {
     const title = input.title.trim();
@@ -335,6 +337,7 @@ export function buildTaskEdit(
     if (title !== task.title) {
       patch.title = title;
       changed.push('title');
+      changes.title = { from: task.title, to: title };
     }
   }
   if (input.description !== undefined) {
@@ -342,11 +345,13 @@ export function buildTaskEdit(
     if (description !== task.description) {
       patch.description = description;
       changed.push('description');
+      changes.description = { from: task.description, to: description };
     }
   }
   if (input.priority !== undefined && input.priority !== task.priority) {
     patch.priority = input.priority;
     changed.push('priority');
+    changes.priority = { from: task.priority, to: input.priority };
   }
   let toStatus = status;
   if (input.deadline !== undefined) {
@@ -358,6 +363,7 @@ export function buildTaskEdit(
       }
       patch.ends_at = next;
       changed.push('deadline');
+      changes.deadline = { from: new Date(task.endsAt).toISOString(), to: next.toISOString() };
       if (status === 'failed') {
         patch.status = 'assigned';
         toStatus = 'assigned';
@@ -368,6 +374,7 @@ export function buildTaskEdit(
     Object.assign(patch, FRESH, { assignee_id: input.assigneeId, status: 'assigned', reject_count: 0 });
     toStatus = 'assigned';
     changed.push('assignee');
+    changes.assignee = { from: task.assigneeId, to: input.assigneeId };
   }
   if (!changed.length) throw new BadRequestException('Nothing to change.');
   return {
@@ -376,7 +383,7 @@ export function buildTaskEdit(
       action: changed.includes('assignee') ? 'reassigned' : 'updated',
       fromStatus: status,
       toStatus,
-      meta: { changed, ...(changed.includes('assignee') ? { assigneeId: input.assigneeId } : {}) },
+      meta: { changed, changes, ...(changed.includes('assignee') ? { assigneeId: input.assigneeId } : {}) },
     },
   };
 }

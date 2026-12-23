@@ -3,6 +3,7 @@ import {
   ArrayMaxSize,
   ArrayUnique,
   IsArray,
+  IsBoolean,
   IsIn,
   IsOptional,
   IsUUID,
@@ -42,6 +43,11 @@ export class UnassignDto {
   @IsOptional()
   @IsIn(CRM_ASSIGNMENT_RULES)
   source?: CrmAssignmentRule;
+
+  /** Cancel the deals' open follow-ups (F15); without it, 409 `followups_affected` when there are some. */
+  @IsOptional()
+  @IsBoolean()
+  confirmFollowups?: boolean;
 }
 
 /** Move one person's deals (optionally of one source) to someone else. */
@@ -55,6 +61,11 @@ export class TransferDto {
   @IsOptional()
   @IsIn(CRM_ASSIGNMENT_RULES)
   source?: CrmAssignmentRule;
+
+  /** Move the deals' open follow-ups to the new owner (F15); without it, 409 `followups_affected`. */
+  @IsOptional()
+  @IsBoolean()
+  confirmFollowups?: boolean;
 }
 
 /** What happens to deals owned by people removed from the list. */
@@ -86,4 +97,9 @@ export class DealOwnerDto {
   @ValidateIf((dto: DealOwnerDto) => dto.ownerId !== null)
   @IsUUID()
   ownerId: string | null;
+
+  /** Move or cancel the deal's open follow-ups (F15); without it, 409 `followups_affected`. */
+  @IsOptional()
+  @IsBoolean()
+  confirmFollowups?: boolean;
 }

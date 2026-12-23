@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { AuthenticationModule, type Duration } from '@nestjs/authentication';
 import { AuthorizationModule } from '@nestjs/authorization';
+import { APP_INTERCEPTOR } from '@nestjs/core';
 import { DrizzleModule } from '@nestjs/drizzle';
 import { StorageModule } from '@nestjs/storage';
 import { drizzle } from 'drizzle-orm/node-postgres';
@@ -12,9 +13,11 @@ import { ClientsModule } from './clients/clients.module.js';
 import { CrmModule } from './crm/crm.module.js';
 import { allowedOrigins } from './config/origins.js';
 import { pgPoolConfig } from './db/pg-config.js';
+import { RequestContextInterceptor } from './db/request-context.interceptor.js';
 import { HealthController } from './health/health.controller.js';
 import { MembersModule } from './members/members.module.js';
 import { ReportsModule } from './reports/reports.module.js';
+import { OrganisationModule } from './organisation/organisation.module.js';
 import { storageOptions } from './storage/storage.options.js';
 import { ActorResolver } from './tenancy/actor.resolver.js';
 import { TenancyModule } from './tenancy/tenancy.module.js';
@@ -61,11 +64,14 @@ import { UsersModule } from './users/users.module.js';
     AccessModule,
     MembersModule,
     ReportsModule,
+    OrganisationModule,
     CalendarModule,
     ClientsModule,
     CrmModule,
     AuthModule,
   ],
   controllers: [HealthController],
+  // Every request's handler runs knowing who's signed in (deal history records the actor).
+  providers: [{ provide: APP_INTERCEPTOR, useClass: RequestContextInterceptor }],
 })
 export class AppModule {}

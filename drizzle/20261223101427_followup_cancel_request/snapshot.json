@@ -1,0 +1,65 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "926f237d-9fc9-45ad-905f-309f52d2838b",
+  "prevIds": [
+    "3812ceb4-cb42-4c10-8483-d359e9e2db9a"
+  ],
+  "footprints": [
+    {
+      "statementType": "alter_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "calendar_events"
+      ],
+      "writes": [
+        "s|ck|public.calendar_events.calendar_events_status_valid"
+      ],
+      "reads": [
+        "n|tbl|public.calendar_events",
+        "n|sch|public",
+        "n|col|public.calendar_events.type",
+        "n|col|public.calendar_events.status",
+        "e|col|public.calendar_events.type",
+        "e|col|public.calendar_events.status"
+      ],
+      "sqlHash": "68bdff2e41c7f5f7"
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "crm_deal_logs"
+      ],
+      "writes": [
+        "s|ck|public.crm_deal_logs.crm_deal_logs_action"
+      ],
+      "reads": [
+        "n|tbl|public.crm_deal_logs",
+        "n|sch|public",
+        "n|col|public.crm_deal_logs.action",
+        "e|col|public.crm_deal_logs.action"
+      ],
+      "sqlHash": "cec1ac0a32df29d3"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"calendar_events\",\"calendar_events_status_valid\"]",
+      "set": {
+        "value": "(\n        (\"type\" IN ('announcement', 'meeting') AND \"status\" IN ('scheduled', 'cancelled'))\n        OR (\"type\" = 'task' AND \"status\" IN (\n          'assigned', 'progress', 'on_review', 'on_hold', 'request_cancelation', 'cancelled', 'failed', 'completed'\n        ))\n        OR (\"type\" = 'followup' AND \"status\" IN ('follow_up', 'request_cancelation', 'completed', 'failed', 'cancelled'))\n      )"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"crm_deal_logs\",\"crm_deal_logs_action\"]",
+      "set": {
+        "value": "action IN ('created', 'stage_changed', 'moved', 'added_to_pipeline', 'copied_from', 'owner_changed', 'remarks_updated', 'client_edited', 'followup_scheduled', 'followup_rescheduled', 'followup_edited', 'followup_reassigned', 'followup_completed', 'followup_failed', 'followup_failed_reason', 'followup_cancelled', 'followup_reopened', 'followup_deleted', 'followup_moved_away', 'followup_moved_here', 'followup_cancel_requested', 'followup_cancel_declined', 'followup_cancel_withdrawn')"
+      }
+    }
+  ]
+}

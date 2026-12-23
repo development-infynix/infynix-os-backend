@@ -22,13 +22,30 @@ import type {
   UnassignDto,
 } from './dto/crm-assignment.dto.js';
 
+/**
+ * F15: an owner change that would move or cancel open follow-ups needs the
+ * person to confirm. 409 with the count and what will happen to them.
+ */
+function followupsAffected(count: number, effect: 'move' | 'cancel'): never {
+  throw new ConflictException({
+    statusCode: 409,
+    errorCode: 'followups_affected',
+    message:
+      effect === 'cancel'
+        ? `${count} open follow-up${count === 1 ? '' : 's'} will be cancelled. Confirm to go ahead.`
+        : `${count} open follow-up${count === 1 ? '' : 's'} will move to the new owner. Confirm to go ahead.`,
+    count,
+    effect,
+  });
+}
+
 const NOT_ELIGIBLE_OWNER =
   'That person can’t own deals in this pipeline: they must be on its access list, active, with CRM access, and not the Owner';
 
 /**
  * Who owns each deal: the pipeline's rule for new deals, the bulk tools for
  * existing ones, the access list and hand-picked owners
- * (docs/user-deals-assignment.md). Every write takes one statement where it can.
+ * (docs/crm-module.md Part 2). Every write takes one statement where it can.
  */
 @Injectable()
 export class CrmAssignmentService {
@@ -80,6 +97,15 @@ export class CrmAssignmentService {
     if (!dto.userId && !dto.source) throw new BadRequestException('Choose a person or a kind of assignment');
     return this.tenantDb.run(actor.tenant.id, async (tx) => {
       await this.assertCanSee(tx, actor, pipelineId);
+      if (!dto.confirmFollowups) {
+        const count = await this.assignment.openFollowups(tx, {
+          pipelineId,
+          from: dto.userId ?? null,
+          source: dto.source ?? null,
+          to: null,
+        });
+        if (count) followupsAffected(count, 'cancel');
+      }
       const result = await this.assignment.reassign(tx, {
         pipelineId,
         from: dto.userId ?? null,
@@ -98,6 +124,15 @@ export class CrmAssignmentService {
       await this.assertCanSee(tx, actor, pipelineId);
       if (!(await this.assignment.isEligibleOwner(tx, pipelineId, dto.toUserId))) {
         throw new BadRequestException(NOT_ELIGIBLE_OWNER);
+      }
+      if (!dto.confirmFollowups) {
+        const count = await this.assignment.openFollowups(tx, {
+          pipelineId,
+          from: dto.fromUserId,
+          source: dto.source ?? null,
+          to: dto.toUserId,
+        });
+        if (count) followupsAffected(count, 'move');
       }
       const result = await this.assignment.reassign(tx, {
         pipelineId,
@@ -139,9 +174,12 @@ export class CrmAssignmentService {
       const owned = await this.assignment.dealsOwnedBy(tx, pipelineId, leaving);
       const handover = dto.handover;
       if (owned.length && !handover) {
+        // F15: the hand-over alert also says how many open follow-ups it touches.
+        const followups = await this.assignment.openFollowups(tx, { pipelineId, from: leaving, to: null });
         throw new ConflictException({
           message: 'Some people being removed own deals here: unassign them or transfer them to someone staying',
           owners: owned,
+          followups,
         });
       }
       const to = handover?.mode === 'transfer' ? (handover.toUserId ?? null) : null;
@@ -163,12 +201,16 @@ export class CrmAssignmentService {
   }
 
   /** A hand-picked owner (source `manual`) or none, from the deal drawer. */
-  setDealOwner(actor: Actor, dealId: string, ownerId: string | null): Promise<CrmDealCard> {
+  setDealOwner(actor: Actor, dealId: string, ownerId: string | null, confirmFollowups = false): Promise<CrmDealCard> {
     return this.tenantDb.run(actor.tenant.id, async (tx) => {
       const deal = await this.crm.findDeal(tx, dealId);
       if (!deal || !(await this.canSee(tx, actor, deal.pipelineId))) throw new NotFoundException('Deal not found');
       if (ownerId && !(await this.assignment.isEligibleOwner(tx, deal.pipelineId, ownerId))) {
         throw new BadRequestException(NOT_ELIGIBLE_OWNER);
+      }
+      if (!confirmFollowups && deal.ownerId !== ownerId) {
+        const count = await this.assignment.openFollowups(tx, { dealId, newOwner: ownerId });
+        if (count) followupsAffected(count, ownerId ? 'move' : 'cancel');
       }
       await this.assignment.setDealOwner(tx, dealId, ownerId);
       const card = await this.crm.dealCard(tx, dealId);
