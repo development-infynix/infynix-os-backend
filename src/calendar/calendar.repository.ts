@@ -45,6 +45,8 @@ export interface CalendarEventView {
   clientName: string | null;
   pipelineId: string | null;
   pipelineName: string | null;
+  /** The deal's pipeline type: 'company' for an opportunity (the form and drawer say "Company"). */
+  pipelineKind: 'client' | 'company' | null;
   failedReason: string | null;
   reopenReason: string | null;
   /** Follow-up only: the start of its due day in the company timezone (the assignee acts from then). */
@@ -186,9 +188,11 @@ const eventColumns = (me: string) => sql`
   ${iso(sql`e.extension_until`)} as "extensionUntil",
   e.extension_reason as "extensionReason",
   e.deal_id as "dealId",
-  fc.name as "clientName",
+  -- The deal's client, or for an opportunity its company (docs/crm-module.md Part 7).
+  coalesce(fc.name, fco.name) as "clientName",
   fd.pipeline_id as "pipelineId",
   fp.name as "pipelineName",
+  fp.kind as "pipelineKind",
   e.failed_reason as "failedReason",
   e.reopen_reason as "reopenReason",
   case when e.type = 'followup' then ${iso(sql`(date_trunc('day', e.ends_at at time zone tz.zone) at time zone tz.zone)`)} end
@@ -199,6 +203,7 @@ const eventJoins = sql`
   left join users au on au.id = e.assignee_id
   left join crm_deals fd on fd.id = e.deal_id
   left join clients fc on fc.id = fd.client_id
+  left join companies fco on fco.id = fd.company_id
   left join crm_pipelines fp on fp.id = fd.pipeline_id
   cross join (
     select coalesce((select s.timezone from report_settings s limit 1), ${DEFAULT_REPORTS_TIMEZONE}) as zone
@@ -553,9 +558,13 @@ export class CalendarRepository {
   /* ---- Follow-up form (docs/crm-module.md Part 6 §3) ---- */
 
   /** Pipelines the creator can pick: all of them for the Owner, else those they're on. */
-  async followupPipelines(tx: TenantTx, me: string, owner: boolean): Promise<{ id: string; name: string }[]> {
-    const result = await tx.execute<{ id: string; name: string }>(sql`
-      select p.id, p.name from crm_pipelines p
+  async followupPipelines(
+    tx: TenantTx,
+    me: string,
+    owner: boolean,
+  ): Promise<{ id: string; name: string; kind: 'client' | 'company' }[]> {
+    const result = await tx.execute<{ id: string; name: string; kind: 'client' | 'company' }>(sql`
+      select p.id, p.name, p.kind from crm_pipelines p
        where ${owner} or exists (select 1 from crm_pipeline_users pu where pu.pipeline_id = p.id and pu.user_id = ${me}::uuid)
        order by p.position, p.created_at, p.id`);
     return result.rows;
@@ -583,7 +592,7 @@ export class CalendarRepository {
     return result.rows;
   }
 
-  /** Deals in the pipeline owned by the assignee whose client matches `q`, at most `limit`. */
+  /** Deals in the pipeline owned by the assignee whose client (or company) matches `q`, at most `limit`. */
   async followupDeals(
     tx: TenantTx,
     pipelineId: string,
@@ -598,7 +607,14 @@ export class CalendarRepository {
     const result = await tx.execute<{ id: string; clientName: string; stageName: string }>(sql`
       select d.id, c.name as "clientName", s.name as "stageName"
         from crm_deals d
-        join clients c on c.id = d.client_id
+        -- The subject: the client, or for an opportunity the company.
+        cross join lateral (
+          select coalesce(cl.name, co.name) as name, coalesce(cl.email, co.email) as email,
+                 coalesce(cl.phone, co.phone) as phone
+            from (select 1) one
+            left join clients cl on cl.id = d.client_id
+            left join companies co on co.id = d.company_id
+        ) c
         join crm_pipeline_stages s on s.id = d.stage_id
        where d.pipeline_id = ${pipelineId}::uuid and d.owner_id = ${assigneeId}::uuid ${match}
          -- One active follow-up per deal: a deal that has one isn't offered.

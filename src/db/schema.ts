@@ -332,6 +332,111 @@ export const clients = pgTable.withRLS(
   ],
 );
 
+/**
+ * A business the company sells to (B2B), the subject of opportunities in
+ * Companies pipelines (docs/crm-module.md Part 7). Built like `clients`.
+ */
+/** One row of a company import, as received (docs/crm-module.md Part 7). */
+export interface CompanyImportRow {
+  name: string;
+  website: string | null;
+  email: string | null;
+  phone: string | null;
+  customDetails: Record<string, unknown>;
+}
+
+/** A company import started in the UI: the same shape as client_imports. */
+export const companyImports = pgTable.withRLS(
+  'company_imports',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    name: text().notNull(),
+    fileName: text('file_name').notNull(),
+    rowCount: integer('row_count').notNull(),
+    createdCount: integer('created_count').notNull().default(0),
+    skippedCount: integer('skipped_count').notNull().default(0),
+    rows: jsonb('rows').$type<CompanyImportRow[]>().notNull().default([]),
+    createdBy: uuid('created_by').references((): AnyPgColumn => users.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    index('company_imports_tenant_id_idx').on(t.tenantId),
+    uniqueIndex('company_imports_tenant_id_id_key').on(t.tenantId, t.id),
+    check('company_imports_row_count_max', sql`${t.rowCount} <= 500`),
+    check('company_imports_name_not_blank', sql`length(btrim(${t.name})) > 0`),
+    check('company_imports_file_name_not_blank', sql`length(btrim(${t.fileName})) > 0`),
+    tenantIsolation(t.tenantId),
+  ],
+);
+
+export const companies = pgTable.withRLS(
+  'companies',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references((): AnyPgColumn => tenants.id, { onDelete: 'cascade' }),
+    name: text().notNull(),
+    website: text(),
+    /**
+     * The website's host, lowercased, without protocol, www., port or path:
+     * "https://www.Acme.com/about" → "acme.com". Duplicates are caught on it.
+     */
+    domain: text().generatedAlwaysAs(
+      sql`lower(nullif(regexp_replace(btrim(website), '^([a-z][a-z0-9+.-]*://)?(www\\.)?([^/?#:]+).*$', '\\3', 'i'), ''))`,
+    ),
+    email: text(),
+    phone: text(),
+    /** Null for companies added one by one. */
+    importId: uuid('import_id'),
+    customDetails: jsonb('custom_details')
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default({}),
+    createdBy: uuid('created_by').references((): AnyPgColumn => users.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    updatedAt: timestamptz('updated_at')
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    index('companies_tenant_id_idx').on(t.tenantId),
+    index('companies_import_id_idx').on(t.importId),
+    // Same-company import; the migration writes ON DELETE SET NULL ("import_id"),
+    // as for clients_import_fk.
+    foreignKey({
+      name: 'companies_import_fk',
+      columns: [t.tenantId, t.importId],
+      foreignColumns: [companyImports.tenantId, companyImports.id],
+    }).onDelete('set null'),
+    // Target for tenant-safe foreign keys from deals.
+    uniqueIndex('companies_tenant_id_id_key').on(t.tenantId, t.id),
+    // No duplicate businesses within a company: same website domain, email or
+    // phone (same expressions as clients). A matching name is only a warning
+    // in the app, since branches and different firms can share a name.
+    uniqueIndex('companies_tenant_domain_key')
+      .on(t.tenantId, t.domain)
+      .where(sql`${t.domain} is not null`),
+    uniqueIndex('companies_tenant_email_key')
+      .on(t.tenantId, sql`lower(btrim(${t.email}))`)
+      .where(sql`${t.email} is not null`),
+    uniqueIndex('companies_tenant_phone_key')
+      .on(t.tenantId, sql`regexp_replace(${t.phone}, '\\D', '', 'g')`)
+      .where(sql`regexp_replace(${t.phone}, '\\D', '', 'g') <> ''`),
+    index('companies_tenant_name_idx').on(t.tenantId, sql`lower(btrim(${t.name}))`),
+    check('companies_name_not_blank', sql`length(btrim(${t.name})) > 0`),
+    tenantIsolation(t.tenantId),
+  ],
+);
+
 /* ── CRM ─────────────────────────────────────────────────────────────────── */
 
 /**
@@ -351,6 +456,14 @@ const assignmentValues = sql.raw(
 );
 
 /**
+ * Who a pipeline's deals are for (docs/crm-module.md Part 7): `client`
+ * pipelines hold deals on clients (people), `company` pipelines hold
+ * opportunities on companies. Fixed once the pipeline has deals.
+ */
+export const CRM_PIPELINE_KINDS = ['client', 'company'] as const;
+export type CrmPipelineKind = (typeof CRM_PIPELINE_KINDS)[number];
+
+/**
  * A pipeline owns an ordered list of stages and the deals inside it. Every
  * company has at least one; `list()` creates a default "Sales" pipeline the
  * first time the CRM is opened.
@@ -363,6 +476,8 @@ export const crmPipelines = pgTable.withRLS(
       .notNull()
       .references((): AnyPgColumn => tenants.id, { onDelete: 'cascade' }),
     name: text().notNull(),
+    /** Who the deals are for: clients (deals) or companies (opportunities). */
+    kind: text().$type<CrmPipelineKind>().notNull().default('client'),
     /** Order in the pipeline picker; lower first. */
     position: integer().notNull().default(0),
     /** Who owns deals added from now on. */
@@ -409,6 +524,12 @@ export const crmPipelines = pgTable.withRLS(
     index('crm_pipelines_position_idx').on(t.position),
     // Target for tenant-safe foreign keys from stages and deals.
     uniqueIndex('crm_pipelines_tenant_id_id_key').on(t.tenantId, t.id),
+    // Lets a deal carry its pipeline's kind, so the two can never disagree.
+    uniqueIndex('crm_pipelines_tenant_id_kind_key').on(t.tenantId, t.id, t.kind),
+    check(
+      'crm_pipelines_kind',
+      sql.raw(`kind IN (${CRM_PIPELINE_KINDS.map((k) => `'${k}'`).join(', ')})`),
+    ),
     uniqueIndex('crm_pipelines_tenant_name_key').on(
       t.tenantId,
       sql`lower(${t.name})`,
@@ -468,9 +589,10 @@ export const crmPipelineStages = pgTable.withRLS(
 );
 
 /**
- * A client's participation in one pipeline — the "CRM id". The client owns the
- * contact details; the deal only points at it. One client may appear in many
- * pipelines, but only once in any single pipeline.
+ * A client's (or, in a Companies pipeline, a company's) participation in one
+ * pipeline — the "CRM id". The client or company owns the contact details; the
+ * deal only points at it. One may appear in many pipelines, but only once in
+ * any single pipeline. Company deals are called opportunities in the UI.
  */
 export const crmDeals = pgTable.withRLS(
   'crm_deals',
@@ -480,8 +602,13 @@ export const crmDeals = pgTable.withRLS(
       .notNull()
       .references((): AnyPgColumn => tenants.id, { onDelete: 'cascade' }),
     pipelineId: uuid('pipeline_id').notNull(),
+    /** The pipeline's kind, copied and kept equal by a foreign key. */
+    kind: text().$type<CrmPipelineKind>().notNull().default('client'),
     stageId: uuid('stage_id').notNull(),
-    clientId: uuid('client_id').notNull(),
+    /** Set on client deals only (later also a company deal's contact). */
+    clientId: uuid('client_id'),
+    /** Set on company deals (opportunities) only. */
+    companyId: uuid('company_id'),
     /** Order inside the stage; lower first. */
     position: integer().notNull().default(0),
     /** The deal's owner; null = unassigned. Must be on this pipeline's access list. */
@@ -514,16 +641,38 @@ export const crmDeals = pgTable.withRLS(
     index('crm_deals_stage_position_idx').on(t.stageId, t.position),
     index('crm_deals_pipeline_idx').on(t.pipelineId),
     index('crm_deals_client_id_idx').on(t.clientId),
-    uniqueIndex('crm_deals_tenant_pipeline_client_key').on(
-      t.tenantId,
-      t.pipelineId,
-      t.clientId,
+    index('crm_deals_company_id_idx').on(t.companyId),
+    // Once per pipeline: a client in a Clients pipeline, a company in a
+    // Companies pipeline. Keyed on kind so a future contact client_id on a
+    // company deal doesn't count.
+    uniqueIndex('crm_deals_tenant_pipeline_client_key')
+      .on(t.tenantId, t.pipelineId, t.clientId)
+      .where(sql`kind = 'client'`),
+    uniqueIndex('crm_deals_tenant_pipeline_company_key')
+      .on(t.tenantId, t.pipelineId, t.companyId)
+      .where(sql`kind = 'company'`),
+    // Exactly the subject its kind needs (docs/crm-module.md Part 7).
+    check(
+      'crm_deals_subject',
+      sql`(kind = 'client' AND client_id IS NOT NULL AND company_id IS NULL) OR (kind = 'company' AND company_id IS NOT NULL AND client_id IS NULL)`,
     ),
     foreignKey({
       name: 'crm_deals_pipeline_fk',
       columns: [t.tenantId, t.pipelineId],
       foreignColumns: [crmPipelines.tenantId, crmPipelines.id],
     }).onDelete('restrict'),
+    // The deal's kind is its pipeline's: a move to a pipeline of the other
+    // kind fails, and a pipeline's kind can't change while it has deals.
+    foreignKey({
+      name: 'crm_deals_pipeline_kind_fk',
+      columns: [t.tenantId, t.pipelineId, t.kind],
+      foreignColumns: [crmPipelines.tenantId, crmPipelines.id, crmPipelines.kind],
+    }),
+    foreignKey({
+      name: 'crm_deals_company_fk',
+      columns: [t.tenantId, t.companyId],
+      foreignColumns: [companies.tenantId, companies.id],
+    }).onDelete('cascade'),
     foreignKey({
       name: 'crm_deals_pipeline_stage_fk',
       columns: [t.tenantId, t.pipelineId, t.stageId],
@@ -572,6 +721,8 @@ export const CRM_DEAL_LOG_ACTIONS = [
   'owner_changed',
   'remarks_updated',
   'client_edited',
+  // The opportunity's company was edited (docs/crm-module.md Part 7).
+  'company_edited',
   // Follow-ups on the deal (docs/crm-module.md Part 6 F10).
   'followup_scheduled',
   'followup_rescheduled',

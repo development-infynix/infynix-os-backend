@@ -9,6 +9,7 @@ import { eq, inArray, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import { ClientsRepository } from '../src/clients/clients.repository.js';
+import { CompaniesRepository } from '../src/companies/companies.repository.js';
 import { CrmAssignmentRepository } from '../src/crm/crm-assignment.repository.js';
 import { CrmAssignmentService } from '../src/crm/crm-assignment.service.js';
 import { CrmRepository } from '../src/crm/crm.repository.js';
@@ -37,7 +38,7 @@ describe('CRM deal assignment', { timeout: 60_000 }, () => {
   const tenantDb = new TenantDb(db);
   const crmRepo = new CrmRepository();
   const assignment = new CrmAssignmentService(tenantDb, new CrmAssignmentRepository(), crmRepo);
-  const crm = new CrmService(tenantDb, crmRepo, new ClientsRepository());
+  const crm = new CrmService(tenantDb, crmRepo, new ClientsRepository(), new CompaniesRepository());
   const tag = randomUUID().slice(0, 8);
 
   let tenantId: string;
@@ -221,7 +222,7 @@ describe('CRM deal assignment', { timeout: 60_000 }, () => {
 
     await expect(
       assignment.saveAccessList(owner(), pipelineId, { userIds: [...keep, person.owner.id] }),
-    ).rejects.toThrow('Only people with CRM access');
+    ).rejects.toThrow('Only people with Pipeline access');
     await expect(assignment.saveAccessList(owner(), pipelineId, { userIds: keep })).rejects.toThrow(
       'unassign them or transfer',
     );

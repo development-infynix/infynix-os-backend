@@ -10,6 +10,7 @@ import { AccessModule } from './access/access.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { CalendarModule } from './calendar/calendar.module.js';
 import { ClientsModule } from './clients/clients.module.js';
+import { CompaniesModule } from './companies/companies.module.js';
 import { CrmModule } from './crm/crm.module.js';
 import { allowedOrigins } from './config/origins.js';
 import { pgPoolConfig } from './db/pg-config.js';
@@ -67,6 +68,7 @@ import { UsersModule } from './users/users.module.js';
     OrganisationModule,
     CalendarModule,
     ClientsModule,
+    CompaniesModule,
     CrmModule,
     AuthModule,
   ],

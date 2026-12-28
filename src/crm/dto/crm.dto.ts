@@ -17,6 +17,7 @@ import {
   Min,
   ValidateIf,
 } from 'class-validator';
+import { CRM_PIPELINE_KINDS, type CrmPipelineKind } from '../../db/schema.js';
 
 const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
@@ -28,6 +29,11 @@ export class CreatePipelineDto {
   @IsString()
   @Length(1, 120)
   name: string;
+
+  /** Who the deals are for: clients (default) or companies (opportunities). Part 7. */
+  @IsOptional()
+  @IsIn(CRM_PIPELINE_KINDS)
+  kind?: CrmPipelineKind;
 
   /** The wizard's stages in board order. Defaults to a standard Sales board. */
   @IsOptional()
@@ -61,6 +67,11 @@ export class UpdatePipelineDto {
   @IsString()
   @Length(1, 120)
   name?: string;
+
+  /** Only while the pipeline has no deals. */
+  @IsOptional()
+  @IsIn(CRM_PIPELINE_KINDS)
+  kind?: CrmPipelineKind;
 
   @IsOptional()
   @Type(() => Number)
@@ -113,9 +124,15 @@ export class CreateDealDto {
   @IsUUID()
   stageId?: string;
 
+  /** An existing client, for a Clients pipeline. */
   @IsOptional()
   @IsUUID()
   clientId?: string;
+
+  /** An existing company, for a Companies pipeline. */
+  @IsOptional()
+  @IsUUID()
+  companyId?: string;
 
   @IsOptional()
   @Transform(trim)
@@ -134,6 +151,13 @@ export class CreateDealDto {
   @IsString()
   @MaxLength(50)
   phone?: string;
+
+  /** A new company's website (Companies pipelines only). */
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(255)
+  website?: string;
 
   @IsOptional()
   @IsObject()
@@ -207,17 +231,28 @@ export class AddDealsDto {
   @IsUUID()
   stageId?: string;
 
+  /** Clients, for a Clients pipeline. Give this or `companyIds`. */
+  @ValidateIf((o: AddDealsDto) => o.companyIds === undefined)
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(500)
   @ArrayUnique()
   @IsUUID('all', { each: true })
-  clientIds: string[];
+  clientIds?: string[];
+
+  /** Companies, for a Companies pipeline (Part 7). */
+  @ValidateIf((o: AddDealsDto) => o.clientIds === undefined)
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(500)
+  @ArrayUnique()
+  @IsUUID('all', { each: true })
+  companyIds?: string[];
 
   /** For the deals' history: picked on the Clients page (default) or added from an import. */
   @IsOptional()
-  @IsIn(['clients', 'import'])
-  origin?: 'clients' | 'import';
+  @IsIn(['clients', 'companies', 'import'])
+  origin?: 'clients' | 'companies' | 'import';
 }
 
 /** PATCH deals/:id/remarks: the new remarks; empty or null clears them. */

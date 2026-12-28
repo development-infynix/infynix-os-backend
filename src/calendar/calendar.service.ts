@@ -444,7 +444,7 @@ export class CalendarService {
     await this.assertMayCreate(actor, 'followup');
     if (isOwner(actor)) return { selfOnly: false };
     const keys = await this.access.keysFor(actor.user);
-    if (!keys.includes('crm')) throw new ForbiddenException('Follow-ups need access to the CRM.');
+    if (!keys.includes('crm')) throw new ForbiddenException('Follow-ups need access to Pipeline.');
     return { selfOnly: !keys.includes('clients') };
   }
 
@@ -456,7 +456,7 @@ export class CalendarService {
   private async createFollowup(actor: Actor, dto: CreateCalendarEventDto, title: string) {
     const wrong = given(dto, ['startsAt', 'durationMinutes', 'location', 'visibility', 'memberIds', 'deadline', 'priority']);
     if (wrong.length) throw new BadRequestException(`Follow-ups don't take ${wrong.join(', ')}.`);
-    if (!dto.dealId) throw new BadRequestException('Choose the client to follow up with.');
+    if (!dto.dealId) throw new BadRequestException('Choose the client or company to follow up with.');
     if (!dto.dueAt) throw new BadRequestException('Set when to follow up.');
     const due = futureInstant(dto.dueAt);
     const description = trimmedOrNull(dto.description);
@@ -549,7 +549,7 @@ export class CalendarService {
     const dealId = dto.dealId ?? row.dealId;
     const assigneeId = dto.assigneeId ?? row.assigneeId;
     if (dealId === row.dealId && assigneeId === row.assigneeId) return null;
-    if (!dealId || !assigneeId) throw new BadRequestException('Choose the person and the client.');
+    if (!dealId || !assigneeId) throw new BadRequestException('Choose the person and the client or company.');
     const { selfOnly } = await this.followupScope(actor);
     if (selfOnly && assigneeId !== actor.user.id) throw new ForbiddenException(SELF_ONLY_REFUSAL);
     const target = await this.calendar.followupTarget(tx, actor.user.id, isOwner(actor), dealId, assigneeId, row.id);

@@ -6,6 +6,8 @@ import {
 } from '@nestjs/common';
 import { assertContact, normalizeContact } from '../clients/clients.service.js';
 import { ClientsRepository, type Client } from '../clients/clients.repository.js';
+import { CompaniesRepository, type Company } from '../companies/companies.repository.js';
+import type { CrmPipelineKind } from '../db/schema.js';
 import { isForeignKeyViolation, isUniqueViolation } from '../db/errors.js';
 import { TenantDb, type TenantTx } from '../db/tenant-db.js';
 import type { Actor } from '../tenancy/tenancy.types.js';
@@ -44,7 +46,20 @@ const DEFAULT_STAGES = [
 const PIPELINE_NAME_IN_USE = 'A pipeline with that name already exists';
 const STAGE_NAME_IN_USE = 'A stage with that name already exists in this pipeline';
 const CLIENT_ALREADY_IN_PIPELINE = 'This client is already in this pipeline';
-const NOT_ELIGIBLE = 'Only people with CRM access can be added to a pipeline';
+const COMPANY_ALREADY_IN_PIPELINE = 'This company is already in this pipeline';
+const alreadyInPipeline = (kind: CrmPipelineKind) =>
+  kind === 'company' ? COMPANY_ALREADY_IN_PIPELINE : CLIENT_ALREADY_IN_PIPELINE;
+
+/** A client sent to a Companies pipeline, or a company to a Clients pipeline (Part 7). */
+const kindMismatch = (kind: CrmPipelineKind) =>
+  new BadRequestException({
+    errorCode: 'pipeline_kind_mismatch',
+    message:
+      kind === 'company'
+        ? 'This pipeline is for companies: add a company here.'
+        : 'This pipeline is for clients: add a client here.',
+  });
+const NOT_ELIGIBLE = 'Only people with Pipeline access can be added to a pipeline';
 
 export interface StageResponse {
   id: string;
@@ -55,6 +70,7 @@ export interface StageResponse {
 export interface PipelineResponse {
   id: string;
   name: string;
+  kind: CrmPipelineKind;
   position: number;
   stages: StageResponse[];
 }
@@ -71,6 +87,7 @@ const toPipelineResponse = (
 ): PipelineResponse => ({
   id: pipeline.id,
   name: pipeline.name,
+  kind: pipeline.kind,
   position: pipeline.position,
   stages: stages.map(toStageResponse),
 });
@@ -102,6 +119,7 @@ export class CrmService {
     private readonly tenantDb: TenantDb,
     private readonly crm: CrmRepository,
     private readonly clients: ClientsRepository,
+    private readonly companies: CompaniesRepository,
   ) {}
 
   /* ── Pipelines ────────────────────────────────────────────────────────── */
@@ -145,6 +163,7 @@ export class CrmService {
         const pipeline = await this.crm.createPipeline(tx, {
           tenantId: actor.tenant.id,
           name: dto.name,
+          kind: dto.kind ?? 'client',
           position,
           createdBy: actor.user.id,
         });
@@ -191,8 +210,19 @@ export class CrmService {
     try {
       return await this.tenantDb.run(actor.tenant.id, async (tx) => {
         const pipeline = await this.findPipelineOrFail(tx, actor, id);
+        // The kind is fixed once there are deals (the database refuses it too).
+        if (
+          dto.kind !== undefined &&
+          dto.kind !== pipeline.kind &&
+          (await this.crm.countDealsInPipeline(tx, id)) > 0
+        ) {
+          throw new ConflictException({
+            errorCode: 'pipeline_has_deals',
+            message: 'This pipeline already has deals, so its type can’t change.',
+          });
+        }
         const updated =
-          dto.name === undefined && dto.position === undefined
+          dto.name === undefined && dto.position === undefined && dto.kind === undefined
             ? pipeline
             : ((await this.crm.updatePipeline(tx, id, dto)) ?? pipeline);
         const stages = await this.crm.findPipelineStages(tx, id);
@@ -420,11 +450,14 @@ export class CrmService {
    * in the same transaction, so a failure leaves neither behind. If the form's
    * email or phone already belongs to a client, that client is used instead
    * (`existingClient: true`), so the directory never gets a second copy.
+   * A Companies pipeline does the same with a company (`companyId`, or the
+   * form's name, website, email and phone): an opportunity (Part 7).
    */
   async createDeal(
     actor: Actor,
     dto: CreateDealDto,
   ): Promise<CrmDealCard & { existingClient: boolean }> {
+    let kind: CrmPipelineKind = 'client';
     try {
       return await this.tenantDb.run(actor.tenant.id, async (tx) => {
         const pipeline = await this.findPipelineOrFail(tx, actor, dto.pipelineId);
@@ -436,37 +469,39 @@ export class CrmService {
           throw new BadRequestException('Stage does not belong to this pipeline');
         }
 
-        const { client, existingClient } = await this.resolveClient(tx, actor, dto);
-        const existing = await this.crm.findDealByClient(
-          tx,
-          pipeline.id,
-          client.id,
-        );
+        kind = pipeline.kind;
+        const { subject, existing: existingSubject } =
+          pipeline.kind === 'company'
+            ? await this.resolveCompany(tx, actor, dto)
+            : await this.resolveClient(tx, actor, dto);
+        const existing = await this.crm.findDealBySubject(tx, pipeline.id, pipeline.kind, subject.id);
         if (existing) {
           throw new ConflictException(
-            existingClient
-              ? `${client.name} is already a client, and already in this pipeline`
-              : CLIENT_ALREADY_IN_PIPELINE,
+            existingSubject
+              ? `${subject.name} is already a ${pipeline.kind}, and already in this pipeline`
+              : alreadyInPipeline(pipeline.kind),
           );
         }
 
         // The same statement as the bulk add, so the pipeline's rule picks the owner here too.
-        const added = await this.crm.addExistingClients(tx, {
+        const added = await this.crm.addExistingSubjects(tx, {
           tenantId: actor.tenant.id,
           pipelineId: pipeline.id,
           stageId: stage.id,
-          clientIds: [client.id],
+          kind: pipeline.kind,
+          subjectIds: [subject.id],
           createdBy: actor.user.id,
           origin: 'form',
         });
-        if (!added.added) throw new ConflictException(CLIENT_ALREADY_IN_PIPELINE);
-        const card = await this.crm.dealCardForClient(tx, pipeline.id, client.id);
+        if (!added.added) throw new ConflictException(alreadyInPipeline(pipeline.kind));
+        const card = await this.crm.dealCardForSubject(tx, pipeline.id, pipeline.kind, subject.id);
         if (!card) throw new ConflictException('Unable to create the deal');
-        return { ...card, existingClient };
+        // `existingClient` keeps its name for the clients form; it means "already on file".
+        return { ...card, existingClient: existingSubject };
       });
     } catch (error) {
       if (isUniqueViolation(error)) {
-        throw new ConflictException(CLIENT_ALREADY_IN_PIPELINE);
+        throw new ConflictException(alreadyInPipeline(kind));
       }
       throw error;
     }
@@ -481,15 +516,18 @@ export class CrmService {
   async addDeals(actor: Actor, dto: AddDealsDto) {
     return this.tenantDb.run(actor.tenant.id, async (tx) => {
       const pipeline = await this.findPipelineOrFail(tx, actor, dto.pipelineId);
-      const requested = [...new Set(dto.clientIds)];
-      // One statement: stage check, existing-client and already-in-pipeline filters, and the insert.
-      const result = await this.crm.addExistingClients(tx, {
+      const ids = pipeline.kind === 'company' ? dto.companyIds : dto.clientIds;
+      if (!ids) throw kindMismatch(pipeline.kind);
+      const requested = [...new Set(ids)];
+      // One statement: stage check, existing and already-in-pipeline filters, and the insert.
+      const result = await this.crm.addExistingSubjects(tx, {
         tenantId: actor.tenant.id,
         pipelineId: pipeline.id,
         stageId: dto.stageId,
-        clientIds: requested,
+        kind: pipeline.kind,
+        subjectIds: requested,
         createdBy: actor.user.id,
-        origin: dto.origin ?? 'clients',
+        origin: dto.origin ?? (pipeline.kind === 'company' ? 'companies' : 'clients'),
       });
       if (!result.stageFound) throw new BadRequestException('Stage does not belong to this pipeline');
       return {
@@ -561,11 +599,12 @@ export class CrmService {
     tx: TenantTx,
     actor: Actor,
     dto: CreateDealDto,
-  ): Promise<{ client: Client; existingClient: boolean }> {
+  ): Promise<{ subject: Client; existing: boolean }> {
+    if (dto.companyId || dto.website) throw kindMismatch('client');
     if (dto.clientId) {
       const client = await this.clients.find(tx, dto.clientId);
       if (!client) throw new NotFoundException('Client not found');
-      return { client, existingClient: true };
+      return { subject: client, existing: true };
     }
 
     if (!dto.name) {
@@ -579,7 +618,7 @@ export class CrmService {
     const duplicate = await this.clients.findDuplicate(tx, actor.tenant.id, { email, phone });
     if (duplicate) {
       const existing = await this.clients.find(tx, duplicate.id);
-      if (existing) return { client: existing, existingClient: true };
+      if (existing) return { subject: existing, existing: true };
     }
     const client = await this.clients.create(tx, {
       tenantId: actor.tenant.id,
@@ -588,7 +627,43 @@ export class CrmService {
       phone,
       customDetails: { ...dto.customDetails },
     });
-    return { client, existingClient: false };
+    return { subject: client, existing: false };
+  }
+
+  /**
+   * An opportunity's company, and whether it was already on file. A company
+   * with the form's website domain, email or phone is used instead of a copy.
+   */
+  private async resolveCompany(
+    tx: TenantTx,
+    actor: Actor,
+    dto: CreateDealDto,
+  ): Promise<{ subject: Company; existing: boolean }> {
+    if (dto.clientId) throw kindMismatch('company');
+    if (dto.companyId) {
+      const company = await this.companies.find(tx, dto.companyId);
+      if (!company) throw new NotFoundException('Company not found');
+      return { subject: company, existing: true };
+    }
+    if (!dto.name) throw new BadRequestException('Provide a company or a company name');
+    const data = {
+      website: normalizeContact(dto.website),
+      email: normalizeContact(dto.email),
+      phone: normalizeContact(dto.phone),
+    };
+    const duplicate = await this.companies.findDuplicate(tx, actor.tenant.id, data);
+    if (duplicate) {
+      const existing = await this.companies.find(tx, duplicate.id);
+      if (existing) return { subject: existing, existing: true };
+    }
+    const company = await this.companies.create(tx, {
+      tenantId: actor.tenant.id,
+      name: dto.name,
+      ...data,
+      customDetails: { ...dto.customDetails },
+      createdBy: actor.user.id,
+    });
+    return { subject: company, existing: false };
   }
 
   private async seedDefaultPipeline(

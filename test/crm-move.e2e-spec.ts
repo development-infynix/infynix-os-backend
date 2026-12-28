@@ -8,6 +8,7 @@ import { asc, eq, inArray } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import { ClientsRepository } from '../src/clients/clients.repository.js';
+import { CompaniesRepository } from '../src/companies/companies.repository.js';
 import { CrmRepository } from '../src/crm/crm.repository.js';
 import { CrmService } from '../src/crm/crm.service.js';
 import { loadEnv } from '../src/db/load-env.js';
@@ -29,7 +30,7 @@ loadEnv();
 describe('CRM deal moves', { timeout: 30_000 }, () => {
   const pool = new Pool(pgPoolConfig());
   const db = drizzle({ client: pool });
-  const service = new CrmService(new TenantDb(db), new CrmRepository(), new ClientsRepository());
+  const service = new CrmService(new TenantDb(db), new CrmRepository(), new ClientsRepository(), new CompaniesRepository());
   const tag = randomUUID().slice(0, 8);
   let actor: Actor;
   let pipelineId: string;
@@ -195,7 +196,7 @@ describe('CRM deal moves', { timeout: 30_000 }, () => {
     // g before e on purpose: they land in request order. a is already in the pipeline; one id is unknown.
     const result = await service.addDeals(actor, {
       pipelineId,
-      clientIds: [id('g'), clientA.id, id('e'), randomUUID()],
+      clientIds: [id('g'), clientA.id!, id('e'), randomUUID()],
     });
     expect(result).toEqual({ added: 2, alreadyInPipeline: 1, notFound: 1 });
 

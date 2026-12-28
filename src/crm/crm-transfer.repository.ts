@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
-import { clients, crmDeals, crmPipelineStages, crmPipelineUsers, crmPipelines } from '../db/schema.js';
+import { clients, companies, crmDeals, crmPipelineStages, crmPipelineUsers, crmPipelines } from '../db/schema.js';
 import type { TenantTx } from '../db/tenant-db.js';
 import { eligibleOwners } from './crm-assignment.repository.js';
 import { type DealScope, ownedBySql } from './crm.repository.js';
@@ -116,22 +116,25 @@ export class CrmTransferRepository {
          limit 1
       ),
       req as (
-        select d.id, d.client_id, d.stage_id, d.position, d.created_at
+        select d.id, d.kind, d.client_id, d.company_id, d.stage_id, d.position, d.created_at
           from ${crmDeals} d
          where d.id = any(${uuidArray(data.dealIds)}) and d.pipeline_id = ${data.sourcePipelineId}
            ${ownedBySql('d', data.scope)}
          for update
       ),
       ordered as (
-        select r.id, r.client_id,
+        select r.id, r.kind, r.client_id, r.company_id,
                row_number() over (order by ss.position, ss.id, r.position, r.created_at desc, r.id desc) as ord
           from req r join ${crmPipelineStages} ss on ss.id = r.stage_id
       ),
       dup as (
-        select o.id, o.client_id from ordered o
+        -- The same client (or company, Part 7) already has a deal in the target.
+        select o.id, o.client_id, o.company_id from ordered o
          where exists (
            select 1 from ${crmDeals} x
-            where x.pipeline_id = ${data.targetPipelineId} and x.client_id = o.client_id
+            where x.pipeline_id = ${data.targetPipelineId} and x.kind = o.kind
+              and x.client_id is not distinct from o.client_id
+              and x.company_id is not distinct from o.company_id
          )
       ),
       todo as (
@@ -180,8 +183,11 @@ export class CrmTransferRepository {
              (select count(*) from upd)::int as moved,
              (select count(*) from upd where owner_id is null)::int as unassigned,
              coalesce(
-               (select json_agg(json_build_object('dealId', dp.id, 'clientName', c.name) order by c.name)
-                  from dup dp join ${clients} c on c.id = dp.client_id),
+               (select json_agg(json_build_object('dealId', dp.id, 'clientName', coalesce(c.name, co.name))
+                                order by coalesce(c.name, co.name))
+                  from dup dp
+                  left join ${clients} c on c.id = dp.client_id
+                  left join ${companies} co on co.id = dp.company_id),
                '[]'::json
              ) as skipped
     `);
@@ -233,25 +239,28 @@ export class CrmTransferRepository {
          limit 1
       ),
       req as (
-        select d.id, d.client_id, d.stage_id, d.position, d.created_at
+        select d.id, d.kind, d.client_id, d.company_id, d.stage_id, d.position, d.created_at
           from ${crmDeals} d
          where d.id = any(${uuidArray(data.dealIds)}) and d.pipeline_id = ${data.sourcePipelineId}
            ${ownedBySql('d', data.scope)}
       ),
       ordered as (
-        select r.id, r.client_id,
+        select r.id, r.kind, r.client_id, r.company_id,
                row_number() over (order by ss.position, ss.id, r.position, r.created_at desc, r.id desc) as ord
           from req r join ${crmPipelineStages} ss on ss.id = r.stage_id
       ),
       dup as (
-        select o.id, o.client_id from ordered o
+        -- The same client (or company, Part 7) already has a deal in the target.
+        select o.id, o.client_id, o.company_id from ordered o
          where exists (
            select 1 from ${crmDeals} x
-            where x.pipeline_id = ${data.targetPipelineId} and x.client_id = o.client_id
+            where x.pipeline_id = ${data.targetPipelineId} and x.kind = o.kind
+              and x.client_id is not distinct from o.client_id
+              and x.company_id is not distinct from o.company_id
          )
       ),
       todo as (
-        select o.id as source_id, o.client_id, (row_number() over (order by o.ord) - 1)::int as i
+        select o.id as source_id, o.kind, o.client_id, o.company_id, (row_number() over (order by o.ord) - 1)::int as i
           from ordered o
          where o.id not in (select id from dup)
       ),
@@ -263,7 +272,7 @@ export class CrmTransferRepository {
           from (${eligibleOwners(sql`${data.targetPipelineId}`)}) e
       ),
       owned as (
-        select t.source_id, t.client_id, t.i,
+        select t.source_id, t.kind, t.client_id, t.company_id, t.i,
                case (select rule from tgt)
                  when 'single_user' then case when (select single from tgt) = any(e.ids) then (select single from tgt) end
                  when 'round_robin' then case when cardinality(e.ids) > 0
@@ -273,8 +282,8 @@ export class CrmTransferRepository {
       ),
       ins as (
         -- source_deal_id: the history trigger logs "Copied from" on the new deal and "Added to" on the original.
-        insert into ${crmDeals} (tenant_id, pipeline_id, stage_id, client_id, position, created_by, owner_id, assignment_source, source_deal_id)
-        select ${data.tenantId}, ${data.targetPipelineId}, st.id, o.client_id,
+        insert into ${crmDeals} (tenant_id, pipeline_id, stage_id, kind, client_id, company_id, position, created_by, owner_id, assignment_source, source_deal_id)
+        select ${data.tenantId}, ${data.targetPipelineId}, st.id, o.kind, o.client_id, o.company_id,
                (select p from start) + o.i,
                ${data.createdBy},
                o.owner,
@@ -298,8 +307,11 @@ export class CrmTransferRepository {
              (select count(*) from ins)::int as added,
              (select count(*) from ins where owner_id is null)::int as unassigned,
              coalesce(
-               (select json_agg(json_build_object('dealId', dp.id, 'clientName', c.name) order by c.name)
-                  from dup dp join ${clients} c on c.id = dp.client_id),
+               (select json_agg(json_build_object('dealId', dp.id, 'clientName', coalesce(c.name, co.name))
+                                order by coalesce(c.name, co.name))
+                  from dup dp
+                  left join ${clients} c on c.id = dp.client_id
+                  left join ${companies} co on co.id = dp.company_id),
                '[]'::json
              ) as skipped
     `);

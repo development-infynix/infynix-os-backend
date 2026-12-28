@@ -49,9 +49,13 @@ The **Qualification actions** card in CRM › Actions is a placeholder. It's lar
 - **Pipeline-wide history panel:** the activity log was built per deal (the History tab). A panel listing a whole pipeline's changes (rules, access lists, bulk tools) wasn't built.
 - **Follow-up reminders:** should the assignee get a notification before the due time? The app has no notification system yet.
 - **Follow-up reopen:** reopening completed or cancelled follow-ups is Owner-only (like tasks). Should the creator also be able to?
+- **Contacts for companies** (deferred 28 Dec 2026, [Part 7](crm-module.md#part-7-companies-and-opportunities)): a client belonging to a company, and a point of contact on an opportunity. The `crm_deals_subject` check would relax so a company deal can also carry a `client_id`.
+- **Amount and close date** on opportunities (and deals): not wanted yet.
+- **Changing a pipeline's type** from Manage pipelines while it's empty (the API already allows it).
 - **A completed follow-up on a deal that changes owner** stays with the old assignee until it's approved or cancelled; the new owner can't add another until then.
 
 ## 4. Manual run-throughs
 
+- [ ] Companies and opportunities checklist ([crm-module.md Part 7 §7](crm-module.md#part-7-companies-and-opportunities)).
 - [ ] Deal assignment checklist ([crm-module.md Part 2 §8](crm-module.md#part-2-deal-assignment)).
 - [ ] Deal transfer checklist ([crm-module.md Part 3 §8](crm-module.md#part-3-deal-transfer)).

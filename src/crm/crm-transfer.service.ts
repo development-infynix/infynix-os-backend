@@ -52,6 +52,18 @@ export class CrmTransferService {
           );
         }
         await this.assertCanSee(tx, actor, sourcePipelineId);
+        // Deals and opportunities only travel between pipelines of the same kind (Part 7).
+        const kinds = await this.crm.pipelineKinds(tx, [sourcePipelineId, dto.targetPipelineId]);
+        const target = { kind: kinds.get(dto.targetPipelineId) };
+        if (target.kind && kinds.get(sourcePipelineId) !== target.kind) {
+          throw new BadRequestException({
+            errorCode: 'pipeline_kind_mismatch',
+            message:
+              target.kind === 'company'
+                ? 'That pipeline is for companies: client deals can’t go there.'
+                : 'That pipeline is for clients: opportunities can’t go there.',
+          });
+        }
 
         await this.transfer.lockPipelines(tx, [sourcePipelineId, dto.targetPipelineId]);
         const where = {
@@ -83,7 +95,7 @@ export class CrmTransferService {
     } catch (error) {
       // A client gained a deal in the target between our check and the write.
       if (isUniqueViolation(error)) {
-        throw new ConflictException('A client in this batch was just added to the target pipeline. Try again.');
+        throw new ConflictException('A client or company in this batch was just added to the target pipeline. Try again.');
       }
       throw error;
     }

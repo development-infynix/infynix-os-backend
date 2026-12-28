@@ -40,7 +40,7 @@ function followupsAffected(count: number, effect: 'move' | 'cancel'): never {
 }
 
 const NOT_ELIGIBLE_OWNER =
-  'That person can’t own deals in this pipeline: they must be on its access list, active, with CRM access, and not the Owner';
+  'That person can’t own deals in this pipeline: they must be on its access list, active, with Pipeline access, and not the Owner';
 
 /**
  * Who owns each deal: the pipeline's rule for new deals, the bulk tools for
@@ -168,7 +168,7 @@ export class CrmAssignmentService {
 
       const crmUsers = await this.assignment.crmUsersAmong(tx, joining);
       if (joining.some((id) => !crmUsers.has(id))) {
-        throw new BadRequestException('Only people with CRM access can be added to a pipeline');
+        throw new BadRequestException('Only people with Pipeline access can be added to a pipeline');
       }
 
       const owned = await this.assignment.dealsOwnedBy(tx, pipelineId, leaving);
@@ -186,7 +186,7 @@ export class CrmAssignmentService {
       if (handover?.mode === 'transfer') {
         const target = to ?? '';
         if (!wanted.includes(target) || !(await this.assignment.crmUsersAmong(tx, [target])).has(target)) {
-          throw new BadRequestException('Transfer the deals to someone who stays on the pipeline and can use the CRM');
+          throw new BadRequestException('Transfer the deals to someone who stays on the pipeline and can use Pipeline');
         }
       }
 

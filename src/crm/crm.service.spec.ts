@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Client, ClientsRepository } from '../clients/clients.repository.js';
+import type { CompaniesRepository, Company } from '../companies/companies.repository.js';
 import type { TenantDb, TenantTx } from '../db/tenant-db.js';
 import type { Actor } from '../tenancy/tenancy.types.js';
 import type {
@@ -38,6 +39,7 @@ const pipeline = (overrides: Partial<CrmPipeline> = {}): CrmPipeline => ({
   id: 'p1',
   tenantId: 't1',
   name: 'Sales',
+  kind: 'client',
   position: 0,
   createdAt: new Date(),
   updatedAt: new Date(),
@@ -72,7 +74,10 @@ const card = (overrides: Partial<CrmDealCard> = {}): CrmDealCard => ({
   id: 'd1',
   pipelineId: 'p1',
   stageId: 's1',
+  kind: 'client',
   clientId: 'c1',
+  companyId: null,
+  website: null,
   followup: null,
   position: 0,
   name: 'Acme',
@@ -91,7 +96,9 @@ const deal = (overrides: Partial<CrmDeal> = {}): CrmDeal => ({
   tenantId: 't1',
   pipelineId: 'p1',
   stageId: 's1',
+  kind: 'client',
   clientId: 'c1',
+  companyId: null,
   position: 0,
   createdBy: 'u1',
   createdAt: new Date(),
@@ -107,6 +114,7 @@ const rows = (...ids: string[]) => ids.map((id) => ({ id, ownerId: null }));
 const summary = () => ({
   id: 'p1',
   name: 'Sales',
+  kind: 'client' as const,
   position: 0,
   stages: [{ id: 's1', name: 'Lead In', position: 0 }],
 });
@@ -122,7 +130,7 @@ describe('CrmService', () => {
   const findPipelineStages = vi.fn<CrmRepository['findPipelineStages']>();
   const findStage = vi.fn<CrmRepository['findStage']>();
   const findDeal = vi.fn<CrmRepository['findDeal']>();
-  const findDealByClient = vi.fn<CrmRepository['findDealByClient']>();
+  const findDealBySubject = vi.fn<CrmRepository['findDealBySubject']>();
   const lockPipeline = vi.fn<CrmRepository['lockPipeline']>();
   const placeDeals = vi.fn<CrmRepository['placeDeals']>();
   const dealIdsInStage = vi.fn<CrmRepository['dealIdsInStage']>();
@@ -130,7 +138,7 @@ describe('CrmService', () => {
   const dealCard = vi.fn<CrmRepository['dealCard']>();
   const dealExtras = vi.fn<CrmRepository['dealExtras']>(async () => ({ remarks: null, copiedFrom: null }));
   /** The card read after a form add: the tests set it through `dealCard`. */
-  const dealCardForClient = vi.fn<CrmRepository['dealCardForClient']>((_tx, _p, _c) => dealCard(tx, 'by-client'));
+  const dealCardForSubject = vi.fn<CrmRepository['dealCardForSubject']>(() => dealCard(tx, 'by-client'));
   const countDealsInStage = vi.fn<CrmRepository['countDealsInStage']>();
   const removeStage = vi.fn<CrmRepository['removeStage']>();
   const countPipelines = vi.fn<CrmRepository['countPipelines']>();
@@ -154,7 +162,10 @@ describe('CrmService', () => {
   const createClient = vi.fn<ClientsRepository['create']>();
   const findClientsByIds = vi.fn<ClientsRepository['findByIds']>();
   const findDuplicate = vi.fn<ClientsRepository['findDuplicate']>();
-  const addExistingClients = vi.fn<CrmRepository['addExistingClients']>();
+  const addExistingSubjects = vi.fn<CrmRepository['addExistingSubjects']>();
+  const findCompany = vi.fn<CompaniesRepository['find']>();
+  const createCompany = vi.fn<CompaniesRepository['create']>();
+  const findCompanyDuplicate = vi.fn<CompaniesRepository['findDuplicate']>();
   let service: CrmService;
 
   beforeEach(() => {
@@ -165,7 +176,7 @@ describe('CrmService', () => {
     reorderStages.mockResolvedValue([{ invalid: false, id: 's1', name: 'Lead In', position: 0 }]);
     findPipelineStages.mockResolvedValue([stage()]);
     findStage.mockResolvedValue(stage());
-    findDealByClient.mockResolvedValue(null);
+    findDealBySubject.mockResolvedValue(null);
     dealCard.mockResolvedValue(card());
     lockPipeline.mockResolvedValue(true);
     placeDeals.mockResolvedValue(undefined);
@@ -186,11 +197,11 @@ describe('CrmService', () => {
     findDuplicate.mockResolvedValue(null);
     createClient.mockResolvedValue(client());
     findClientsByIds.mockImplementation(async (_tx, ids) => ids.map((id) => client({ id })));
-    addExistingClients.mockImplementation(async (_tx, data) => ({
+    addExistingSubjects.mockImplementation(async (_tx, data) => ({
       stageFound: true,
-      found: data.clientIds.length,
+      found: data.subjectIds.length,
       existing: 0,
-      added: data.clientIds.length,
+      added: data.subjectIds.length,
     }));
     service = new CrmService(
       { run } as unknown as TenantDb,
@@ -202,14 +213,14 @@ describe('CrmService', () => {
         findPipelineStages,
         findStage,
         findDeal,
-        findDealByClient,
+        findDealBySubject,
         lockPipeline,
         placeDeals,
         dealIdsInStage,
         removeDeal,
         dealCard,
         dealExtras,
-        dealCardForClient,
+        dealCardForSubject,
         countDealsInStage,
         removeStage,
         countPipelines,
@@ -229,9 +240,10 @@ describe('CrmService', () => {
         nextStagePosition,
         updateStage,
         reorderStages,
-        addExistingClients,
+        addExistingSubjects,
       } as unknown as CrmRepository,
       { find: findClient, create: createClient, findByIds: findClientsByIds, findDuplicate } as unknown as ClientsRepository,
+      { find: findCompany, create: createCompany, findDuplicate: findCompanyDuplicate } as unknown as CompaniesRepository,
     );
   });
 
@@ -261,6 +273,7 @@ describe('CrmService', () => {
       {
         id: 'p1',
         name: 'Sales',
+        kind: 'client',
         position: 0,
         stages: [{ id: 's1', name: 'Lead In', position: 0 }],
       },
@@ -288,11 +301,12 @@ describe('CrmService', () => {
         customDetails: {},
       }),
     );
-    expect(addExistingClients).toHaveBeenCalledWith(tx, {
+    expect(addExistingSubjects).toHaveBeenCalledWith(tx, {
       tenantId: 't1',
       pipelineId: 'p1',
       stageId: 's1',
-      clientIds: ['c1'],
+      kind: 'client',
+      subjectIds: ['c1'],
       createdBy: 'u1',
       origin: 'form',
     });
@@ -308,19 +322,19 @@ describe('CrmService', () => {
 
     expect(findDuplicate).toHaveBeenCalledWith(tx, 't1', { email: null, phone: '+91 80035 09196' });
     expect(createClient).not.toHaveBeenCalled();
-    expect(addExistingClients).toHaveBeenCalledWith(tx, expect.objectContaining({ clientIds: ['c7'] }));
+    expect(addExistingSubjects).toHaveBeenCalledWith(tx, expect.objectContaining({ subjectIds: ['c7'] }));
     expect(result.existingClient).toBe(true);
   });
 
   it('says so when the existing client is already in this pipeline', async () => {
     findDuplicate.mockResolvedValue({ id: 'c7', name: 'Vishnu Nair', matchedOn: 'email' });
     findClient.mockResolvedValue(client({ id: 'c7', name: 'Vishnu Nair' }));
-    findDealByClient.mockResolvedValue({ id: 'd7' } as never);
+    findDealBySubject.mockResolvedValue({ id: 'd7' } as never);
 
     await expect(
       service.createDeal(actor, { pipelineId: 'p1', name: 'Vishnu', email: 'vishnu@x.com' }),
     ).rejects.toThrow('Vishnu Nair is already a client, and already in this pipeline');
-    expect(addExistingClients).not.toHaveBeenCalled();
+    expect(addExistingSubjects).not.toHaveBeenCalled();
   });
 
   it('attaches an existing client in the selected stage', async () => {
@@ -334,19 +348,19 @@ describe('CrmService', () => {
     await service.createDeal(actor, { pipelineId: 'p1', stageId: 's2', clientId: 'c1' });
 
     expect(createClient).not.toHaveBeenCalled();
-    expect(addExistingClients).toHaveBeenCalledWith(
+    expect(addExistingSubjects).toHaveBeenCalledWith(
       tx,
-      expect.objectContaining({ stageId: 's2', clientIds: ['c1'] }),
+      expect.objectContaining({ stageId: 's2', subjectIds: ['c1'] }),
     );
   });
 
   it('refuses the same client twice in one pipeline', async () => {
-    findDealByClient.mockResolvedValue(deal());
+    findDealBySubject.mockResolvedValue(deal());
 
     await expect(
       service.createDeal(actor, { pipelineId: 'p1', clientId: 'c1' }),
     ).rejects.toBeInstanceOf(ConflictException);
-    expect(addExistingClients).not.toHaveBeenCalled();
+    expect(addExistingSubjects).not.toHaveBeenCalled();
   });
 
   it('requires a contact method when creating a client from the form', async () => {
@@ -525,7 +539,7 @@ describe('CrmService', () => {
     expect(lockPipeline).not.toHaveBeenCalled();
     expect(placeDeals).not.toHaveBeenCalled();
     expect(removeDeal).not.toHaveBeenCalled();
-    expect(addExistingClients).not.toHaveBeenCalled();
+    expect(addExistingSubjects).not.toHaveBeenCalled();
   });
 
   /* ── Own deals only (managers and staff) ─────────────────────────────── */
@@ -640,15 +654,16 @@ describe('CrmService', () => {
 
   it('adds clients in one statement and reports what was skipped', async () => {
     // c2 already has a deal; c9 isn't a client of this company.
-    addExistingClients.mockResolvedValue({ stageFound: true, found: 3, existing: 1, added: 2 });
+    addExistingSubjects.mockResolvedValue({ stageFound: true, found: 3, existing: 1, added: 2 });
 
     const result = await service.addDeals(actor, { pipelineId: 'p1', clientIds: ['c1', 'c2', 'c3', 'c9'] });
 
-    expect(addExistingClients).toHaveBeenCalledWith(tx, {
+    expect(addExistingSubjects).toHaveBeenCalledWith(tx, {
       tenantId: 't1',
       pipelineId: 'p1',
       stageId: undefined,
-      clientIds: ['c1', 'c2', 'c3', 'c9'],
+      kind: 'client',
+      subjectIds: ['c1', 'c2', 'c3', 'c9'],
       createdBy: 'u1',
       origin: 'clients',
     });
@@ -658,11 +673,11 @@ describe('CrmService', () => {
   it('passes the chosen stage through', async () => {
     await service.addDeals(actor, { pipelineId: 'p1', stageId: 's2', clientIds: ['c1'] });
 
-    expect(addExistingClients).toHaveBeenCalledWith(tx, expect.objectContaining({ stageId: 's2', clientIds: ['c1'] }));
+    expect(addExistingSubjects).toHaveBeenCalledWith(tx, expect.objectContaining({ stageId: 's2', subjectIds: ['c1'] }));
   });
 
   it('counts a client that got a deal meanwhile as already in the pipeline', async () => {
-    addExistingClients.mockResolvedValue({ stageFound: true, found: 2, existing: 0, added: 1 });
+    addExistingSubjects.mockResolvedValue({ stageFound: true, found: 2, existing: 0, added: 1 });
 
     const result = await service.addDeals(actor, { pipelineId: 'p1', clientIds: ['c1', 'c2'] });
 
@@ -670,7 +685,7 @@ describe('CrmService', () => {
   });
 
   it('refuses a stage from another pipeline', async () => {
-    addExistingClients.mockResolvedValue({ stageFound: false, found: 1, existing: 0, added: 0 });
+    addExistingSubjects.mockResolvedValue({ stageFound: false, found: 1, existing: 0, added: 0 });
 
     await expect(
       service.addDeals(actor, { pipelineId: 'p1', stageId: 's9', clientIds: ['c1'] }),
@@ -683,6 +698,92 @@ describe('CrmService', () => {
     await expect(
       service.addDeals(staff, { pipelineId: 'p1', clientIds: ['c1'] }),
     ).rejects.toBeInstanceOf(NotFoundException);
-    expect(addExistingClients).not.toHaveBeenCalled();
+    expect(addExistingSubjects).not.toHaveBeenCalled();
+  });
+
+  /* ── Companies pipelines (docs/crm-module.md Part 7) ──────────────────── */
+
+  const company = (overrides: Partial<Company> = {}): Company => ({
+    id: 'co1',
+    tenantId: 't1',
+    name: 'Acme Ltd',
+    website: 'https://acme.com',
+    domain: 'acme.com',
+    email: null,
+    phone: null,
+    importId: null,
+    customDetails: {},
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    ...overrides,
+  });
+
+  it('adds an opportunity for a new company in a Companies pipeline', async () => {
+    findPipeline.mockResolvedValue(pipeline({ kind: 'company' }));
+    findCompanyDuplicate.mockResolvedValue(null);
+    createCompany.mockResolvedValue(company());
+
+    await service.createDeal(actor, { pipelineId: 'p1', name: 'Acme Ltd', website: 'acme.com' });
+
+    expect(createClient).not.toHaveBeenCalled();
+    expect(createCompany).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ name: 'Acme Ltd', website: 'acme.com', createdBy: 'u1' }),
+    );
+    expect(addExistingSubjects).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ kind: 'company', subjectIds: ['co1'] }),
+    );
+  });
+
+  it('uses the company already on file with the same website instead of a copy', async () => {
+    findPipeline.mockResolvedValue(pipeline({ kind: 'company' }));
+    findCompanyDuplicate.mockResolvedValue({ id: 'co9', name: 'Acme', matchedOn: 'website' });
+    findCompany.mockResolvedValue(company({ id: 'co9' }));
+
+    const result = await service.createDeal(actor, { pipelineId: 'p1', name: 'Acme Ltd', website: 'www.acme.com' });
+
+    expect(createCompany).not.toHaveBeenCalled();
+    expect(addExistingSubjects).toHaveBeenCalledWith(tx, expect.objectContaining({ subjectIds: ['co9'] }));
+    expect(result.existingClient).toBe(true);
+  });
+
+  it('refuses a client in a Companies pipeline, and a company in a Clients pipeline', async () => {
+    findPipeline.mockResolvedValue(pipeline({ kind: 'company' }));
+    await expect(service.createDeal(actor, { pipelineId: 'p1', clientId: 'c1' })).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    findPipeline.mockResolvedValue(pipeline({ kind: 'client' }));
+    await expect(service.createDeal(actor, { pipelineId: 'p1', companyId: 'co1' })).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    await expect(service.addDeals(actor, { pipelineId: 'p1', companyIds: ['co1'] })).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    expect(addExistingSubjects).not.toHaveBeenCalled();
+  });
+
+  it('bulk-adds companies to a Companies pipeline', async () => {
+    findPipeline.mockResolvedValue(pipeline({ kind: 'company' }));
+
+    await service.addDeals(actor, { pipelineId: 'p1', companyIds: ['co1', 'co2'] });
+
+    expect(addExistingSubjects).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ kind: 'company', subjectIds: ['co1', 'co2'], origin: 'companies' }),
+    );
+  });
+
+  it('changes a pipeline’s type only while it has no deals', async () => {
+    countDealsInPipeline.mockResolvedValue(3);
+    await expect(service.updatePipeline(actor, 'p1', { kind: 'company' })).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(updatePipeline).not.toHaveBeenCalled();
+
+    countDealsInPipeline.mockResolvedValue(0);
+    updatePipeline.mockResolvedValue(pipeline({ kind: 'company' }));
+    const result = await service.updatePipeline(actor, 'p1', { kind: 'company' });
+    expect(result.kind).toBe('company');
   });
 });

@@ -17,6 +17,7 @@ import { roleHasKey } from '../access/permissions.js';
 import { eligibleOwners } from './crm-assignment.repository.js';
 import {
   clients,
+  companies,
   crmDealLogs,
   crmDeals,
   crmPipelineStages,
@@ -25,12 +26,15 @@ import {
   users,
   type CrmAssignmentRule,
   type CrmDealLogAction,
+  type CrmPipelineKind,
 } from '../db/schema.js';
 
 export interface CrmPipeline {
   id: string;
   tenantId: string;
   name: string;
+  /** Who the deals are for: clients (deals) or companies (opportunities). Part 7. */
+  kind: CrmPipelineKind;
   position: number;
   createdAt: Date;
   updatedAt: Date;
@@ -51,7 +55,11 @@ export interface CrmDeal {
   tenantId: string;
   pipelineId: string;
   stageId: string;
-  clientId: string;
+  kind: CrmPipelineKind;
+  /** Set on client deals. */
+  clientId: string | null;
+  /** Set on company deals (opportunities). */
+  companyId: string | null;
   position: number;
   createdBy: string | null;
   createdAt: Date;
@@ -83,6 +91,7 @@ export interface CrmEligibleUser {
 export interface CrmPipelineSummary {
   id: string;
   name: string;
+  kind: CrmPipelineKind;
   position: number;
   stages: { id: string; name: string; position: number }[];
 }
@@ -95,7 +104,7 @@ export interface CrmDealExtras {
 }
 
 /** Where an added deal came from, shown in its history. */
-export type CrmDealOrigin = 'form' | 'clients' | 'import';
+export type CrmDealOrigin = 'form' | 'clients' | 'companies' | 'import';
 
 /** One line of a deal's history (docs/crm-module.md Part 5). */
 export interface CrmDealLog {
@@ -107,16 +116,24 @@ export interface CrmDealLog {
   createdAt: string;
 }
 
-/** A deal plus the client fields a kanban card shows. */
+/**
+ * A deal plus the fields a kanban card shows. `name`, `email`, `phone` and
+ * `customDetails` are the subject's: the client's, or for an opportunity the
+ * company's (Part 7).
+ */
 export interface CrmDealCard {
   id: string;
   pipelineId: string;
   stageId: string;
-  clientId: string;
+  kind: CrmPipelineKind;
+  clientId: string | null;
+  companyId: string | null;
   position: number;
   name: string;
   email: string | null;
   phone: string | null;
+  /** The company's website; null for client deals. */
+  website: string | null;
   customDetails: Record<string, unknown>;
   addedAt: Date;
   /** The deal's owner, or null when unassigned. */
@@ -159,6 +176,7 @@ const pipelineColumns = {
   id: crmPipelines.id,
   tenantId: crmPipelines.tenantId,
   name: crmPipelines.name,
+  kind: crmPipelines.kind,
   position: crmPipelines.position,
   createdAt: crmPipelines.createdAt,
   updatedAt: crmPipelines.updatedAt,
@@ -179,7 +197,9 @@ const dealColumns = {
   tenantId: crmDeals.tenantId,
   pipelineId: crmDeals.pipelineId,
   stageId: crmDeals.stageId,
+  kind: crmDeals.kind,
   clientId: crmDeals.clientId,
+  companyId: crmDeals.companyId,
   position: crmDeals.position,
   createdBy: crmDeals.createdBy,
   createdAt: crmDeals.createdAt,
@@ -191,12 +211,16 @@ const dealCardColumns = {
   id: crmDeals.id,
   pipelineId: crmDeals.pipelineId,
   stageId: crmDeals.stageId,
+  kind: crmDeals.kind,
   clientId: crmDeals.clientId,
+  companyId: crmDeals.companyId,
   position: crmDeals.position,
-  name: clients.name,
-  email: clients.email,
-  phone: clients.phone,
-  customDetails: clients.customDetails,
+  // The subject: a deal has exactly one of the two (left-joined), so coalesce picks it.
+  name: sql<string>`coalesce(${clients.name}, ${companies.name})`,
+  email: sql<string | null>`coalesce(${clients.email}, ${companies.email})`,
+  phone: sql<string | null>`coalesce(${clients.phone}, ${companies.phone})`,
+  website: companies.website,
+  customDetails: sql<Record<string, unknown>>`coalesce(${clients.customDetails}, ${companies.customDetails})`,
   addedAt: crmDeals.createdAt,
   ownerId: crmDeals.ownerId,
   ownerName: users.fullName,
@@ -226,7 +250,7 @@ export class CrmRepository {
             where u.pipeline_id = p.id and u.user_id = ${userId}
           )`;
     const result = await tx.execute<CrmPipelineSummary>(sql`
-      select p.id, p.name, p.position,
+      select p.id, p.name, p.kind, p.position,
              coalesce(
                (select json_agg(
                          json_build_object('id', s.id, 'name', s.name, 'position', s.position)
@@ -292,6 +316,15 @@ export class CrmRepository {
     return row ?? null;
   }
 
+  /** Each pipeline's kind, in one query. */
+  async pipelineKinds(tx: TenantTx, ids: string[]): Promise<Map<string, CrmPipelineKind>> {
+    const rows = await tx
+      .select({ id: crmPipelines.id, kind: crmPipelines.kind })
+      .from(crmPipelines)
+      .where(inArray(crmPipelines.id, ids));
+    return new Map(rows.map((row) => [row.id, row.kind]));
+  }
+
   async nextPipelinePosition(tx: TenantTx): Promise<number> {
     const [{ next }] = await tx
       .select({
@@ -303,7 +336,13 @@ export class CrmRepository {
 
   createPipeline(
     tx: TenantTx,
-    data: { tenantId: string; name: string; position: number; createdBy?: string | null },
+    data: {
+      tenantId: string;
+      name: string;
+      kind?: CrmPipelineKind;
+      position: number;
+      createdBy?: string | null;
+    },
   ): Promise<CrmPipeline> {
     return tx
       .insert(crmPipelines)
@@ -332,7 +371,7 @@ export class CrmRepository {
   async updatePipeline(
     tx: TenantTx,
     id: string,
-    patch: { name?: string; position?: number },
+    patch: { name?: string; kind?: CrmPipelineKind; position?: number },
   ): Promise<CrmPipeline | null> {
     const [row] = await tx
       .update(crmPipelines)
@@ -474,16 +513,23 @@ export class CrmRepository {
     return row ?? null;
   }
 
-  async findDealByClient(
+  /** The deal of this client (or, for `kind` company, this company) in a pipeline: at most one. */
+  async findDealBySubject(
     tx: TenantTx,
     pipelineId: string,
-    clientId: string,
+    kind: CrmPipelineKind,
+    subjectId: string,
   ): Promise<CrmDeal | null> {
+    const subject = kind === 'company' ? crmDeals.companyId : crmDeals.clientId;
     const [row] = await tx
       .select(dealColumns)
       .from(crmDeals)
       .where(
-        and(eq(crmDeals.pipelineId, pipelineId), eq(crmDeals.clientId, clientId)),
+        and(
+          eq(crmDeals.pipelineId, pipelineId),
+          eq(crmDeals.kind, kind),
+          eq(subject, subjectId),
+        ),
       );
     return row ?? null;
   }
@@ -502,30 +548,36 @@ export class CrmRepository {
   }
 
   /**
-   * Bulk add from the Clients page, in one statement: picks the stage (the given
-   * one, or the pipeline's first), keeps the requested clients that exist (RLS
-   * hides other companies'), skips those already in the pipeline, and inserts
-   * the rest at the end of the stage in request order. A client that gets a
-   * deal between the check and the insert is skipped by ON CONFLICT.
-   * `stageFound` is false when the stage isn't in this pipeline: nothing is added.
+   * Bulk add from the Clients (or Companies) page, in one statement: picks the
+   * stage (the given one, or the pipeline's first), keeps the requested clients
+   * (or companies, for `kind` company) that exist (RLS hides other companies'),
+   * skips those already in the pipeline, and inserts the rest at the end of the
+   * stage in request order. One that gets a deal between the check and the
+   * insert is skipped by ON CONFLICT. The caller checks the pipeline's kind;
+   * the database refuses a mismatch anyway. `stageFound` is false when the
+   * stage isn't in this pipeline: nothing is added.
    */
-  async addExistingClients(
+  async addExistingSubjects(
     tx: TenantTx,
     data: {
       tenantId: string;
       pipelineId: string;
       stageId?: string;
-      clientIds: string[];
+      /** Clients for a Clients pipeline, companies for a Companies pipeline. */
+      kind: CrmPipelineKind;
+      subjectIds: string[];
       createdBy: string;
       /** Where the deals come from, for their history: the add form, the Clients page, or an import. */
       origin: CrmDealOrigin;
     },
   ): Promise<{ stageFound: boolean; found: number; existing: number; added: number }> {
-    if (!data.clientIds.length) return { stageFound: true, found: 0, existing: 0, added: 0 };
+    if (!data.subjectIds.length) return { stageFound: true, found: 0, existing: 0, added: 0 };
     const list = sql.join(
-      data.clientIds.map((id) => sql`${id}`),
+      data.subjectIds.map((id) => sql`${id}`),
       sql`, `,
     );
+    const subjectTable = data.kind === 'company' ? companies : clients;
+    const subjectColumn = sql.raw(data.kind === 'company' ? 'company_id' : 'client_id');
     const chosenStage = data.stageId ? sql`and s.id = ${data.stageId}` : sql``;
     const result = await tx.execute<{
       stage_found: number;
@@ -543,11 +595,12 @@ export class CrmRepository {
         select r.id, r.ord from unnest(array[${list}]::uuid[]) with ordinality as r(id, ord)
       ),
       found as (
-        select req.id, req.ord from req join ${clients} c on c.id = req.id
+        select req.id, req.ord from req join ${subjectTable} c on c.id = req.id
       ),
       existing as (
-        select d.client_id from ${crmDeals} d
-         where d.pipeline_id = ${data.pipelineId} and d.client_id in (select id from found)
+        select d.${subjectColumn} as subject_id from ${crmDeals} d
+         where d.pipeline_id = ${data.pipelineId} and d.kind = ${data.kind}
+           and d.${subjectColumn} in (select id from found)
       ),
       start as (
         select coalesce(max(d.position) + 1, 0) as p from ${crmDeals} d where d.stage_id = (select id from st)
@@ -566,7 +619,7 @@ export class CrmRepository {
       todo as (
         select f.id, f.ord, (row_number() over (order by f.ord) - 1)::int as i
           from found f
-         where f.id not in (select client_id from existing)
+         where f.id not in (select subject_id from existing)
       ),
       owned as (
         select t.id, t.i,
@@ -583,8 +636,8 @@ export class CrmRepository {
         select set_config('app.deal_origin', ${data.origin}, true) as v
       ),
       ins as (
-        insert into ${crmDeals} (tenant_id, pipeline_id, stage_id, client_id, position, created_by, owner_id, assignment_source)
-        select ${data.tenantId}, ${data.pipelineId}, st.id, o.id,
+        insert into ${crmDeals} (tenant_id, pipeline_id, stage_id, kind, ${subjectColumn}, position, created_by, owner_id, assignment_source)
+        select ${data.tenantId}, ${data.pipelineId}, st.id, ${data.kind}, o.id,
                (select p from start) + o.i,
                ${data.createdBy},
                o.owner,
@@ -743,11 +796,14 @@ export class CrmRepository {
       stage_updated_at: string;
       total: number;
       id: string | null;
-      client_id: string;
+      kind: CrmPipelineKind;
+      client_id: string | null;
+      company_id: string | null;
       position: number;
       name: string;
       email: string | null;
       phone: string | null;
+      website: string | null;
       custom_details: Record<string, unknown> | string | null;
       added_at: string;
       owner_id: string | null;
@@ -760,7 +816,8 @@ export class CrmRepository {
              ${iso(sql`s.created_at`)} as stage_created_at,
              ${iso(sql`s.updated_at`)} as stage_updated_at,
              t.total,
-             c.id, c.client_id, c.position, c.name, c.email, c.phone, c.custom_details,
+             c.id, c.kind, c.client_id, c.company_id, c.position, c.name, c.email, c.phone,
+             c.website, c.custom_details,
              c.owner_id, c.owner_name, c.assignment_source, c.followup,
              ${iso(sql`c.created_at`)} as added_at
       from ${crmPipelineStages} s
@@ -768,12 +825,15 @@ export class CrmRepository {
         select count(*)::int as total from ${crmDeals} d where d.stage_id = s.id ${ownedBySql('d', scope)}
       ) t
       left join lateral (
-        select d.id, d.client_id, d.position, d.created_at,
-               cl.name, cl.email, cl.phone, cl.custom_details,
+        select d.id, d.kind, d.client_id, d.company_id, d.position, d.created_at,
+               coalesce(cl.name, co.name) as name, coalesce(cl.email, co.email) as email,
+               coalesce(cl.phone, co.phone) as phone, co.website,
+               coalesce(cl.custom_details, co.custom_details) as custom_details,
                d.owner_id, ow.full_name as owner_name, d.assignment_source,
                ${activeFollowupJson(sql`d.id`)} as followup
         from ${crmDeals} d
-        join ${clients} cl on cl.id = d.client_id and cl.tenant_id = d.tenant_id
+        left join ${clients} cl on cl.id = d.client_id and cl.tenant_id = d.tenant_id
+        left join ${companies} co on co.id = d.company_id and co.tenant_id = d.tenant_id
         left join ${users} ow on ow.id = d.owner_id
         where d.stage_id = s.id ${ownedBySql('d', scope)}
         order by ${activeFollowupDue(sql`d.id`)} asc nulls last, d.position asc, d.created_at desc, d.id desc
@@ -806,11 +866,14 @@ export class CrmRepository {
         id: row.id,
         pipelineId,
         stageId: row.stage_id,
+        kind: row.kind,
         clientId: row.client_id,
+        companyId: row.company_id,
         position: row.position,
         name: row.name,
         email: row.email,
         phone: row.phone,
+        website: row.website,
         customDetails:
           typeof row.custom_details === 'string'
             ? (JSON.parse(row.custom_details) as Record<string, unknown>)
@@ -836,9 +899,13 @@ export class CrmRepository {
     return tx
       .select(dealCardColumns)
       .from(crmDeals)
-      .innerJoin(
+      .leftJoin(
         clients,
         and(eq(clients.id, crmDeals.clientId), eq(clients.tenantId, crmDeals.tenantId)),
+      )
+      .leftJoin(
+        companies,
+        and(eq(companies.id, crmDeals.companyId), eq(companies.tenantId, crmDeals.tenantId)),
       )
       .leftJoin(users, eq(users.id, crmDeals.ownerId))
       .where(and(eq(crmDeals.stageId, stageId), ownedBy(scope)))
@@ -852,7 +919,7 @@ export class CrmRepository {
       .offset(offset);
   }
 
-  /** The card of `clientId`'s deal in `pipelineId` (a client has at most one per pipeline). */
+  /** What the deal drawer shows beyond the card. */
   async dealExtras(tx: TenantTx, id: string): Promise<CrmDealExtras | null> {
     const result = await tx.execute<{
       remarks: string | null;
@@ -911,16 +978,27 @@ export class CrmRepository {
     return result.rows;
   }
 
-  async dealCardForClient(tx: TenantTx, pipelineId: string, clientId: string): Promise<CrmDealCard | null> {
+  /** The card of this client's (or, for `kind` company, this company's) deal in `pipelineId`. */
+  async dealCardForSubject(
+    tx: TenantTx,
+    pipelineId: string,
+    kind: CrmPipelineKind,
+    subjectId: string,
+  ): Promise<CrmDealCard | null> {
+    const subject = kind === 'company' ? crmDeals.companyId : crmDeals.clientId;
     const [row] = await tx
       .select(dealCardColumns)
       .from(crmDeals)
-      .innerJoin(
+      .leftJoin(
         clients,
         and(eq(clients.id, crmDeals.clientId), eq(clients.tenantId, crmDeals.tenantId)),
       )
+      .leftJoin(
+        companies,
+        and(eq(companies.id, crmDeals.companyId), eq(companies.tenantId, crmDeals.tenantId)),
+      )
       .leftJoin(users, eq(users.id, crmDeals.ownerId))
-      .where(and(eq(crmDeals.pipelineId, pipelineId), eq(crmDeals.clientId, clientId)));
+      .where(and(eq(crmDeals.pipelineId, pipelineId), eq(crmDeals.kind, kind), eq(subject, subjectId)));
     return row ?? null;
   }
 
@@ -928,9 +1006,13 @@ export class CrmRepository {
     const [row] = await tx
       .select(dealCardColumns)
       .from(crmDeals)
-      .innerJoin(
+      .leftJoin(
         clients,
         and(eq(clients.id, crmDeals.clientId), eq(clients.tenantId, crmDeals.tenantId)),
+      )
+      .leftJoin(
+        companies,
+        and(eq(companies.id, crmDeals.companyId), eq(companies.tenantId, crmDeals.tenantId)),
       )
       .leftJoin(users, eq(users.id, crmDeals.ownerId))
       .where(eq(crmDeals.id, id));
@@ -938,8 +1020,9 @@ export class CrmRepository {
   }
 
   /**
-   * Deals in one pipeline matching a client name, email or phone. `%` and `_`
-   * typed by the user match literally, like the Clients search.
+   * Deals in one pipeline matching the client's (or company's) name, email or
+   * phone, or the company's website. `%` and `_` typed by the user match
+   * literally, like the Clients search.
    */
   searchDeals(
     tx: TenantTx,
@@ -954,13 +1037,21 @@ export class CrmRepository {
       ilike(clients.name, contains),
       ilike(clients.email, contains),
       ilike(clients.phone, contains),
+      ilike(companies.name, contains),
+      ilike(companies.website, contains),
+      ilike(companies.email, contains),
+      ilike(companies.phone, contains),
     )!;
     return tx
       .select(dealCardColumns)
       .from(crmDeals)
-      .innerJoin(
+      .leftJoin(
         clients,
         and(eq(clients.id, crmDeals.clientId), eq(clients.tenantId, crmDeals.tenantId)),
+      )
+      .leftJoin(
+        companies,
+        and(eq(companies.id, crmDeals.companyId), eq(companies.tenantId, crmDeals.tenantId)),
       )
       .leftJoin(users, eq(users.id, crmDeals.ownerId))
       .where(and(eq(crmDeals.pipelineId, pipelineId), search, ownedBy(scope)))

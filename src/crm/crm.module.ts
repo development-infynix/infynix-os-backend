@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AccessModule } from '../access/access.module.js';
 import { ClientsModule } from '../clients/clients.module.js';
+import { CompaniesModule } from '../companies/companies.module.js';
 import { TenancyModule } from '../tenancy/tenancy.module.js';
 import { CrmAssignmentController } from './crm-assignment.controller.js';
 import { CrmAssignmentRepository } from './crm-assignment.repository.js';
@@ -14,7 +15,7 @@ import { CrmRepository } from './crm.repository.js';
 import { CrmService } from './crm.service.js';
 
 @Module({
-  imports: [TenancyModule, AccessModule, ClientsModule],
+  imports: [TenancyModule, AccessModule, ClientsModule, CompaniesModule],
   controllers: [CrmController, CrmAssignmentController, CrmTransferController],
   providers: [CrmRepository, CrmService, CrmPolicy, CrmAssignmentRepository, CrmAssignmentService, CrmTransferRepository, CrmTransferService],
 })
