@@ -5,7 +5,7 @@ What's left for the CRM. Everything built so far is in **[crm-module.md](crm-mod
 | # | Item | Blocked by |
 |---|---|---|
 | 1 | Payment actions | the Razorpay keys |
-| 2 | Qualification actions | its own design (pipeline pairing, calendar) |
+| 2 | Qualification actions | planned in [crm-qualification-plan.md](crm-qualification-plan.md) |
 | 3 | Open questions | decisions (some set for 24 Dec 2026) |
 | 4 | Manual run-throughs | nothing |
 
@@ -27,7 +27,7 @@ The **Payment actions** card in CRM › Actions is a placeholder.
 
 ## 2. Qualification actions
 
-The **Qualification actions** card in CRM › Actions is a placeholder. It's larger than a card, so it gets its own design doc.
+The **Qualification actions** card in Pipeline › Actions is a placeholder. Its design is **[crm-qualification-plan.md](crm-qualification-plan.md)** (28 Dec 2026): stage types (won, lost, disqualified, retarget), rating, disqualify, stage rules and retargets. Pipeline pairing and calendar booking, below, come after it.
 
 **What it covers (as described on 23 Nov):**
 - a **qualification stage** for deals: deals are qualified before they move on
