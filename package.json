@@ -1,7 +1,7 @@
 {
   "name": "infynix-backend",
   "version": "0.0.1",
-  "packageManager": "pnpm@12.31.0",
+  "packageManager": "pnpm@12.10.0",
   "description": "",
   "author": "",
   "private": true,
