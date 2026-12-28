@@ -854,7 +854,7 @@ Taken from this: a **separate `companies` table** (not Salesforce-style mixing);
 | B4 | No amount or close date for now. |
 | B5 | Duplicate companies are refused on website domain, email or phone. A matching name is only a warning on the form. |
 | B6 | Deals move or copy only between pipelines of the same type. |
-| B7 | Contacts (a client belonging to a company, a point of contact on an opportunity) are deferred: see crm-todo.md. |
+| B7 | Every company has one required **Contact person**, and its phone is that person's (**Contact phone**). Contacts are kept on the company, **not** in Clients: a company's contact person never goes into a Clients or Sales pipeline (decided 28 Dec 2026). Several contacts per company are not built. |
 
 ### 3. Data (migration `20261228060248_companies_opportunities`)
 
@@ -864,7 +864,8 @@ Taken from this: a **separate `companies` table** (not Salesforce-style mixing);
   - Composite FK `(tenant_id, pipeline_id, kind)` → pipelines: a deal always matches its pipeline's type, and a pipeline's type can't change while it has deals.
   - Check `crm_deals_subject`: client deals carry only `client_id`, company deals only `company_id`.
   - Partial unique keys: one deal per client per pipeline (`kind='client'`), one opportunity per company per pipeline (`kind='company'`).
-- **History:** new action `company_edited`, logged by trigger `crm_deal_log_company` on every opportunity of the edited company (same shape as `client_edited`, plus `website`).
+- **History:** new action `company_edited`, logged by trigger `crm_deal_log_company` on every opportunity of the edited company (same shape as `client_edited`, plus `website` and `contactName`).
+- **Contact person** (migration `20261228102855_company_contact`): `companies.contact_name`, required (not null, check `companies_contact_name_not_blank`). A database that already had companies gets "Not set" for them. `phone` stays the column name; the UI calls it **Contact phone**. Required on the company form, the Add opportunity form (for a new company; picking one already on file needs none) and every import row (a row without it is invalid). Searched by the Companies list, the board search and the search dialog; shown in the Companies table's **Contact** column (name, phone under it), the company drawer and the opportunity drawer.
 - **Access catalogue:** menu `companies` and actions `companies.add`, `companies.delete` (edit and delete), `companies.select`; backfilled to manager and staff roles. The `crm` menu's label is now "Pipeline".
 
 - **Company imports** (migration `20261228063524_company_imports`, built 28 Dec 2026): `company_imports` (same shape as `client_imports`, at most 500 rows) and `companies.import_id` (FK on `(tenant_id, import_id)`, `ON DELETE SET NULL ("import_id")`). New action `companies.import` "Import companies", backfilled to manager and staff. A row needs only a name; a bad website or email makes it invalid; a website domain, email or phone already on file (or earlier in the file) makes it a duplicate, which isn't created again but can still go into the pipeline.
@@ -899,7 +900,7 @@ CRM changes:
 
 ### 6. Not built (see crm-todo.md)
 
-Contacts, amount and close date, and changing a pipeline's type from Manage pipelines (the API supports it while the pipeline is empty).
+Several contacts per company, amount and close date, and changing a pipeline's type from Manage pipelines (the API supports it while the pipeline is empty).
 
 ### 7. Manual run-through
 

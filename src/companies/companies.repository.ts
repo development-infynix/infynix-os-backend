@@ -12,6 +12,8 @@ export interface Company {
   /** The website's host, worked out by the database ("acme.com"). */
   domain: string | null;
   email: string | null;
+  /** The contact person; `phone` is their number. */
+  contactName: string;
   phone: string | null;
   /** The import that created it; null when added by hand. */
   importId: string | null;
@@ -23,6 +25,7 @@ export interface Company {
 /** A validated import row, ready to insert. */
 export interface ImportCompanyData {
   name: string;
+  contactName: string;
   website: string | null;
   email: string | null;
   phone: string | null;
@@ -32,6 +35,7 @@ export interface ImportCompanyData {
 export interface CreateCompanyData {
   tenantId: string;
   name: string;
+  contactName: string;
   website: string | null;
   email: string | null;
   phone: string | null;
@@ -41,6 +45,7 @@ export interface CreateCompanyData {
 
 export interface UpdateCompanyData {
   name?: string;
+  contactName?: string;
   website?: string | null;
   email?: string | null;
   phone?: string | null;
@@ -71,6 +76,7 @@ export const companyColumns = {
   website: companies.website,
   domain: companies.domain,
   email: companies.email,
+  contactName: companies.contactName,
   phone: companies.phone,
   importId: companies.importId,
   customDetails: companies.customDetails,
@@ -83,7 +89,7 @@ export const companyColumns = {
 export class CompaniesRepository {
   /**
    * One page, most recently updated first, the id breaking ties. `q` matches
-   * name, website, email or phone; % and _ typed by the user match literally.
+   * name, contact person, website, email or phone; % and _ typed by the user match literally.
    * The total rides along on each row: one round trip.
    */
   async page(
@@ -99,6 +105,7 @@ export class CompaniesRepository {
       conditions.push(
         or(
           ilike(companies.name, contains),
+          ilike(companies.contactName, contains),
           ilike(companies.website, contains),
           ilike(companies.email, contains),
           ilike(companies.phone, contains),
@@ -216,6 +223,7 @@ export class CompaniesRepository {
       data.rows.map((row, ord) => ({
         ord,
         name: row.name,
+        contact_name: row.contactName,
         website: row.website,
         email: row.email,
         phone: row.phone,
@@ -224,9 +232,10 @@ export class CompaniesRepository {
     );
     const result = await tx.execute<{ found: number; created: number; matched: number; existing_ids: string[] }>(sql`
       with incoming as (
-        select r.ord, r.name, r.website, r.email, r.phone, coalesce(r.custom_details, '{}'::jsonb) as custom_details
+        select r.ord, r.name, r.contact_name, r.website, r.email, r.phone,
+               coalesce(r.custom_details, '{}'::jsonb) as custom_details
           from jsonb_to_recordset(${incoming}::jsonb)
-            as r(ord int, name text, website text, email text, phone text, custom_details jsonb)
+            as r(ord int, name text, contact_name text, website text, email text, phone text, custom_details jsonb)
       ),
       imp as (
         select id from ${companyImports} where id = ${data.importId}
@@ -246,8 +255,9 @@ export class CompaniesRepository {
         from incoming i
       ),
       ins as (
-        insert into ${companies} (tenant_id, import_id, name, website, email, phone, custom_details, created_by)
-        select ${data.tenantId}, imp.id, i.name, i.website, i.email, i.phone, i.custom_details, ${data.createdBy}::uuid
+        insert into ${companies} (tenant_id, import_id, name, contact_name, website, email, phone, custom_details, created_by)
+        select ${data.tenantId}, imp.id, i.name, i.contact_name, i.website, i.email, i.phone, i.custom_details,
+               ${data.createdBy}::uuid
           from incoming i
           join matched m on m.ord = i.ord
           cross join imp

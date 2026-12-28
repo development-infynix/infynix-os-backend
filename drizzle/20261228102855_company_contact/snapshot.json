@@ -1,0 +1,76 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "027f77b0-455b-4fd9-a01a-e79b21f6fdb3",
+  "prevIds": [
+    "d8d42650-27f6-4c05-a2f5-d64a51cb72f4"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "companies",
+        "contact_name"
+      ],
+      "writes": [
+        "s|col|public.companies.contact_name",
+        "n|col|public.companies.contact_name",
+        "e|col|public.companies.contact_name"
+      ],
+      "reads": [
+        "n|tbl|public.companies",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "companies"
+      ],
+      "writes": [
+        "s|ck|public.companies.companies_contact_name_not_blank",
+        "n|ck|public.companies.companies_contact_name_not_blank",
+        "e|ck|public.companies.companies_contact_name_not_blank",
+        "n|con|public.companies.companies_contact_name_not_blank"
+      ],
+      "reads": [
+        "n|tbl|public.companies",
+        "n|sch|public",
+        "n|col|public.companies.contact_name"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "companies",
+        "name": "contact_name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "companies",
+        "name": "companies_contact_name_not_blank",
+        "value": "length(btrim(\"contact_name\")) > 0",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

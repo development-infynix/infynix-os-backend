@@ -152,6 +152,13 @@ export class CreateDealDto {
   @MaxLength(50)
   phone?: string;
 
+  /** A new company's contact person (Companies pipelines only; required there). */
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @Length(1, 120)
+  contactName?: string;
+
   /** A new company's website (Companies pipelines only). */
   @IsOptional()
   @Transform(trim)

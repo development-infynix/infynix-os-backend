@@ -339,6 +339,7 @@ export const clients = pgTable.withRLS(
 /** One row of a company import, as received (docs/crm-module.md Part 7). */
 export interface CompanyImportRow {
   name: string;
+  contactName: string | null;
   website: string | null;
   email: string | null;
   phone: string | null;
@@ -391,6 +392,8 @@ export const companies = pgTable.withRLS(
       sql`lower(nullif(regexp_replace(btrim(website), '^([a-z][a-z0-9+.-]*://)?(www\\.)?([^/?#:]+).*$', '\\3', 'i'), ''))`,
     ),
     email: text(),
+    /** The person to talk to at the company; required. `phone` is this person's number. */
+    contactName: text('contact_name').notNull(),
     phone: text(),
     /** Null for companies added one by one. */
     importId: uuid('import_id'),
@@ -433,6 +436,7 @@ export const companies = pgTable.withRLS(
       .where(sql`regexp_replace(${t.phone}, '\\D', '', 'g') <> ''`),
     index('companies_tenant_name_idx').on(t.tenantId, sql`lower(btrim(${t.name}))`),
     check('companies_name_not_blank', sql`length(btrim(${t.name})) > 0`),
+    check('companies_contact_name_not_blank', sql`length(btrim(${t.contactName})) > 0`),
     tenantIsolation(t.tenantId),
   ],
 );

@@ -78,6 +78,7 @@ const card = (overrides: Partial<CrmDealCard> = {}): CrmDealCard => ({
   clientId: 'c1',
   companyId: null,
   website: null,
+  contactName: null,
   followup: null,
   position: 0,
   name: 'Acme',
@@ -710,6 +711,7 @@ describe('CrmService', () => {
     website: 'https://acme.com',
     domain: 'acme.com',
     email: null,
+    contactName: 'Anu',
     phone: null,
     importId: null,
     customDetails: {},
@@ -723,17 +725,28 @@ describe('CrmService', () => {
     findCompanyDuplicate.mockResolvedValue(null);
     createCompany.mockResolvedValue(company());
 
-    await service.createDeal(actor, { pipelineId: 'p1', name: 'Acme Ltd', website: 'acme.com' });
+    await service.createDeal(actor, { pipelineId: 'p1', name: 'Acme Ltd', contactName: 'Anu', website: 'acme.com' });
 
     expect(createClient).not.toHaveBeenCalled();
     expect(createCompany).toHaveBeenCalledWith(
       tx,
-      expect.objectContaining({ name: 'Acme Ltd', website: 'acme.com', createdBy: 'u1' }),
+      expect.objectContaining({ name: 'Acme Ltd', contactName: 'Anu', website: 'acme.com', createdBy: 'u1' }),
     );
     expect(addExistingSubjects).toHaveBeenCalledWith(
       tx,
       expect.objectContaining({ kind: 'company', subjectIds: ['co1'] }),
     );
+  });
+
+  it('needs a contact person for a new company, but not for one already on file', async () => {
+    findPipeline.mockResolvedValue(pipeline({ kind: 'company' }));
+    findCompanyDuplicate.mockResolvedValue(null);
+
+    await expect(service.createDeal(actor, { pipelineId: 'p1', name: 'Acme Ltd' })).rejects.toThrow(
+      new BadRequestException('Enter the contact person'),
+    );
+    expect(createCompany).not.toHaveBeenCalled();
+    expect(addExistingSubjects).not.toHaveBeenCalled();
   });
 
   it('uses the company already on file with the same website instead of a copy', async () => {

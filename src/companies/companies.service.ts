@@ -79,6 +79,7 @@ export class CompaniesService {
     const data: CreateCompanyData = {
       tenantId: actor.tenant.id,
       name: dto.name,
+      contactName: dto.contactName,
       website: normalizeContact(dto.website),
       email: normalizeContact(dto.email),
       phone: normalizeContact(dto.phone),
@@ -106,6 +107,7 @@ export class CompaniesService {
         return (await this.companies.update(tx, id, {
           ...keys,
           ...(dto.name === undefined ? {} : { name: dto.name }),
+          ...(dto.contactName === undefined ? {} : { contactName: dto.contactName }),
           ...(dto.customDetails === undefined ? {} : { customDetails: { ...dto.customDetails } }),
         }))!;
       });
@@ -120,8 +122,8 @@ export class CompaniesService {
   }
 
   /**
-   * One chunk of a registered import, in one statement. Rows with no name, a
-   * website that isn't one, or a bad email are skipped as invalid. Rows whose
+   * One chunk of a registered import, in one statement. Rows with no name, no
+   * contact person, a website that isn't one, or a bad email are skipped as invalid. Rows whose
    * website domain, email or phone is already on file (or on an earlier row of
    * this chunk) are skipped as duplicates. `existingCompanyIds` are the
    * companies those duplicates matched, so the Pipeline page's Import data can
@@ -135,12 +137,13 @@ export class CompaniesService {
     let repeatedInChunk = 0;
     for (const row of dto.companies) {
       const name = row.name?.trim();
+      const contactName = row.contactName?.trim() || null;
       const website = normalizeContact(row.website);
       const email = normalizeContact(row.email)?.toLowerCase() ?? null;
       const phone = normalizeContact(row.phone);
       const customDetails = { ...row.customDetails };
-      storedRows.push({ name: name ?? '', website, email, phone, customDetails });
-      if (!name || (website && !WEBSITE_RE.test(website)) || (email && !EMAIL_RE.test(email))) {
+      storedRows.push({ name: name ?? '', contactName, website, email, phone, customDetails });
+      if (!name || !contactName || (website && !WEBSITE_RE.test(website)) || (email && !EMAIL_RE.test(email))) {
         invalid += 1;
         continue;
       }
@@ -160,7 +163,7 @@ export class CompaniesService {
       if (keys.domain) seen.domain.add(keys.domain);
       if (keys.email) seen.email.add(keys.email);
       if (keys.phone) seen.phone.add(keys.phone);
-      rows.push({ name, website, email, phone, customDetails });
+      rows.push({ name, contactName, website, email, phone, customDetails });
     }
 
     const result = await this.tenantDb.run(actor.tenant.id, (tx) =>

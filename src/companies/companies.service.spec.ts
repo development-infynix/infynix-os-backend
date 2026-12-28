@@ -18,6 +18,7 @@ const company = (overrides: Partial<Company> = {}): Company => ({
   website: 'https://acme.com',
   domain: 'acme.com',
   email: 'hi@acme.com',
+  contactName: 'Anu',
   phone: null,
   importId: null,
   customDetails: {},
@@ -49,18 +50,25 @@ describe('CompaniesService', () => {
   });
 
   it('stores blank website, email and phone as null, and records who added it', async () => {
-    await service.create(actor, { name: 'Acme', website: '  ', email: '', phone: ' ' });
+    await service.create(actor, { name: 'Acme', contactName: 'Anu', website: '  ', email: '', phone: ' ' });
 
     expect(create).toHaveBeenCalledWith(
       tx,
-      expect.objectContaining({ name: 'Acme', website: null, email: null, phone: null, createdBy: 'u1' }),
+      expect.objectContaining({
+        name: 'Acme',
+        contactName: 'Anu',
+        website: null,
+        email: null,
+        phone: null,
+        createdBy: 'u1',
+      }),
     );
   });
 
   it('refuses a company whose website domain is already on file, naming it', async () => {
     findDuplicate.mockResolvedValue({ id: 'co1', name: 'Acme', matchedOn: 'website' });
 
-    await expect(service.create(actor, { name: 'Acme Pvt Ltd', website: 'www.acme.com' })).rejects.toThrow(
+    await expect(service.create(actor, { name: 'Acme Pvt Ltd', contactName: 'Anu', website: 'www.acme.com' })).rejects.toThrow(
       new ConflictException('A company with this website already exists: Acme.'),
     );
     expect(create).not.toHaveBeenCalled();
@@ -101,24 +109,27 @@ describe('CompaniesService', () => {
     const result = await service.importChunk(actor, {
       importId: 'imp1',
       companies: [
-        { name: 'Acme', website: 'https://www.acme.com' },
-        { name: 'Acme again', website: 'acme.com/contact' },
-        { name: '', email: 'x@y.com' },
-        { name: 'Bad site', website: 'not a site' },
-        { name: 'Bad email', email: 'nope' },
-        { name: 'Beta', phone: '+91 98470 11201' },
-        { name: 'Beta copy', phone: '9847011201 ' },
+        { name: 'Acme', contactName: 'Anu', website: 'https://www.acme.com' },
+        { name: 'Acme again', contactName: 'Anu', website: 'acme.com/contact' },
+        { name: '', contactName: 'Anu', email: 'x@y.com' },
+        { name: 'Bad site', contactName: 'Anu', website: 'not a site' },
+        { name: 'Bad email', contactName: 'Anu', email: 'nope' },
+        { name: 'No contact', contactName: '  ', email: 'nc@y.com' },
+        { name: 'Beta', contactName: 'Binu', phone: '+91 98470 11201' },
+        { name: 'Beta copy', contactName: 'Binu', phone: '9847011201 ' },
       ],
     });
 
     const call = importRows.mock.calls[0][1];
     expect(call.rows.map((row) => row.name)).toEqual(['Acme', 'Beta', 'Beta copy']);
-    expect(call.invalid).toBe(3);
+    expect(call.rows[1].contactName).toBe('Binu');
+    // No name, a bad website, a bad email, and a blank contact person.
+    expect(call.invalid).toBe(4);
     // "Beta copy" has other digits (no +91), so only "Acme again" repeats.
     expect(call.repeatedInChunk).toBe(1);
-    expect(call.storedRows).toHaveLength(7);
+    expect(call.storedRows).toHaveLength(8);
     expect(call.createdBy).toBe('u1');
-    expect(result).toEqual({ created: 2, skipped: 3, duplicates: 0, existingCompanyIds: ['co1'] });
+    expect(result).toEqual({ created: 2, skipped: 4, duplicates: 0, existingCompanyIds: ['co1'] });
   });
 
   it('refuses a chunk for an import that does not exist', async () => {

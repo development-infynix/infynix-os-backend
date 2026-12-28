@@ -134,6 +134,8 @@ export interface CrmDealCard {
   phone: string | null;
   /** The company's website; null for client deals. */
   website: string | null;
+  /** The company's contact person (the phone is theirs); null for client deals. */
+  contactName: string | null;
   customDetails: Record<string, unknown>;
   addedAt: Date;
   /** The deal's owner, or null when unassigned. */
@@ -220,6 +222,7 @@ const dealCardColumns = {
   email: sql<string | null>`coalesce(${clients.email}, ${companies.email})`,
   phone: sql<string | null>`coalesce(${clients.phone}, ${companies.phone})`,
   website: companies.website,
+  contactName: companies.contactName,
   customDetails: sql<Record<string, unknown>>`coalesce(${clients.customDetails}, ${companies.customDetails})`,
   addedAt: crmDeals.createdAt,
   ownerId: crmDeals.ownerId,
@@ -804,6 +807,7 @@ export class CrmRepository {
       email: string | null;
       phone: string | null;
       website: string | null;
+      contact_name: string | null;
       custom_details: Record<string, unknown> | string | null;
       added_at: string;
       owner_id: string | null;
@@ -817,7 +821,7 @@ export class CrmRepository {
              ${iso(sql`s.updated_at`)} as stage_updated_at,
              t.total,
              c.id, c.kind, c.client_id, c.company_id, c.position, c.name, c.email, c.phone,
-             c.website, c.custom_details,
+             c.website, c.contact_name, c.custom_details,
              c.owner_id, c.owner_name, c.assignment_source, c.followup,
              ${iso(sql`c.created_at`)} as added_at
       from ${crmPipelineStages} s
@@ -827,7 +831,7 @@ export class CrmRepository {
       left join lateral (
         select d.id, d.kind, d.client_id, d.company_id, d.position, d.created_at,
                coalesce(cl.name, co.name) as name, coalesce(cl.email, co.email) as email,
-               coalesce(cl.phone, co.phone) as phone, co.website,
+               coalesce(cl.phone, co.phone) as phone, co.website, co.contact_name,
                coalesce(cl.custom_details, co.custom_details) as custom_details,
                d.owner_id, ow.full_name as owner_name, d.assignment_source,
                ${activeFollowupJson(sql`d.id`)} as followup
@@ -874,6 +878,7 @@ export class CrmRepository {
         email: row.email,
         phone: row.phone,
         website: row.website,
+        contactName: row.contact_name,
         customDetails:
           typeof row.custom_details === 'string'
             ? (JSON.parse(row.custom_details) as Record<string, unknown>)
@@ -1039,6 +1044,7 @@ export class CrmRepository {
       ilike(clients.phone, contains),
       ilike(companies.name, contains),
       ilike(companies.website, contains),
+      ilike(companies.contactName, contains),
       ilike(companies.email, contains),
       ilike(companies.phone, contains),
     )!;

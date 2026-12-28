@@ -26,12 +26,18 @@ const trimLower = ({ value }: { value: unknown }) =>
 export const WEBSITE_RE = /^([a-z][a-z0-9+.-]*:\/\/)?[^\s/?#:]+\.[^\s/?#:]+(:\d+)?([/?#]\S*)?$/i;
 const WEBSITE_MESSAGE = 'Enter a website like acme.com';
 
-/** A company's fields. Only the name is required; blank strings clear a field. */
+/** A company's fields. The name and contact person are required; blank strings clear a field. */
 export class CreateCompanyDto {
   @Transform(trim)
   @IsString()
   @Length(1, 120)
   name: string;
+
+  /** The person to talk to; the phone is theirs. */
+  @Transform(trim)
+  @IsString()
+  @Length(1, 120, { message: 'Enter the contact person' })
+  contactName: string;
 
   @IsOptional()
   @Transform(trim)
@@ -67,6 +73,13 @@ export class UpdateCompanyDto {
   @IsString()
   @Length(1, 120)
   name?: string;
+
+  /** Can be changed, not cleared. */
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @Length(1, 120, { message: 'Enter the contact person' })
+  contactName?: string;
 
   @IsOptional()
   @Transform(trim)
@@ -135,13 +148,19 @@ export class CompanyIdsQuery {
   importId: string;
 }
 
-/** One spreadsheet row. Rows without a name or with a bad website or email are skipped by the service. */
+/** One spreadsheet row. Rows without a name or contact person, or with a bad website or email, are skipped by the service. */
 export class ImportCompanyRowDto {
   @IsOptional()
   @Transform(trim)
   @IsString()
   @MaxLength(120)
   name?: string;
+
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(120)
+  contactName?: string;
 
   @IsOptional()
   @Transform(trim)

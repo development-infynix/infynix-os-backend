@@ -600,7 +600,7 @@ export class CrmService {
     actor: Actor,
     dto: CreateDealDto,
   ): Promise<{ subject: Client; existing: boolean }> {
-    if (dto.companyId || dto.website) throw kindMismatch('client');
+    if (dto.companyId || dto.website || dto.contactName) throw kindMismatch('client');
     if (dto.clientId) {
       const client = await this.clients.find(tx, dto.clientId);
       if (!client) throw new NotFoundException('Client not found');
@@ -656,9 +656,12 @@ export class CrmService {
       const existing = await this.companies.find(tx, duplicate.id);
       if (existing) return { subject: existing, existing: true };
     }
+    // Checked after the duplicate lookup: picking a company already on file needs no contact.
+    if (!dto.contactName) throw new BadRequestException('Enter the contact person');
     const company = await this.companies.create(tx, {
       tenantId: actor.tenant.id,
       name: dto.name,
+      contactName: dto.contactName,
       ...data,
       customDetails: { ...dto.customDetails },
       createdBy: actor.user.id,
