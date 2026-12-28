@@ -45,7 +45,7 @@ const NOT_ELIGIBLE_OWNER =
 /**
  * Who owns each deal: the pipeline's rule for new deals, the bulk tools for
  * existing ones, the access list and hand-picked owners
- * (docs/crm-module.md Part 2). Every write takes one statement where it can.
+ * (docs/pipeline-module.md Part 2). Every write takes one statement where it can.
  */
 @Injectable()
 export class CrmAssignmentService {

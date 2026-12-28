@@ -80,6 +80,7 @@ const card = (overrides: Partial<CrmDealCard> = {}): CrmDealCard => ({
   website: null,
   contactName: null,
   followup: null,
+  paymentStatus: null,
   position: 0,
   name: 'Acme',
   email: 'a@b.co',
@@ -702,7 +703,7 @@ describe('CrmService', () => {
     expect(addExistingSubjects).not.toHaveBeenCalled();
   });
 
-  /* ── Companies pipelines (docs/crm-module.md Part 7) ──────────────────── */
+  /* ── Companies pipelines (docs/pipeline-module.md Part 7) ──────────────────── */
 
   const company = (overrides: Partial<Company> = {}): Company => ({
     id: 'co1',

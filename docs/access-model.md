@@ -77,7 +77,7 @@ The app reaches this table only through `TenantDb.run(tenantId, …)`, which set
 | `clients` | Clients | 10 |
 | `crm` | CRM | 20 |
 | `calendar` | Calendar | 30 |
-| `payments-budget` | Payments & Budget | 40 |
+| `payments` | Payments (was `payments-budget` "Payments & Budget" until migration `20261228113908_payments_menu`) | 40 |
 | `project-management` | Project Management | 50 |
 | `invoices` | Invoices | 60 |
 | `media` | Media | 70 |
@@ -221,10 +221,10 @@ src/
 ├── lib/auth.ts                   Session.access
 ├── mainpage/components/Sidebar.tsx
 ├── mainpage/components/AppLayout.tsx
-├── routes/_authed/{clients,crm,calendar,payments-budget,project-management,invoices,media}.tsx
+├── routes/_authed/{clients,crm,calendar,payments,project-management,invoices,media}.tsx
 ├── components/EmptyState.tsx
 ├── admin/components/UserDetailsDrawer.tsx
-└── {clients,crm,calendar,payments-budget,project-management,invoices,media}/
+└── {clients,crm,calendar,payments,project-management,invoices,media}/
     ├── components/*Empty.tsx
     └── pages/*Page.tsx
 ```
@@ -259,7 +259,7 @@ export const Route = createFileRoute('/_authed/clients')({
 - Missing grants redirect to `/` before the page renders.
 - Each route has a page under `src/<feature>/pages/` and an empty-state component under `src/<feature>/components/`.
 - Empty states share `src/components/EmptyState.tsx` and describe what will live in the module; they are not fake actions.
-- `AppLayout` maps each path to its header title, including “Payments & Budget” and “Project Management”.
+- `AppLayout` maps each path to its header title, including “Payments” and “Project Management”.
 
 ### Grant UI
 

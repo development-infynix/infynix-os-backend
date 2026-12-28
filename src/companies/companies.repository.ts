@@ -3,7 +3,7 @@ import { and, count, desc, eq, ilike, inArray, or, sql, type SQL } from 'drizzle
 import type { TenantTx } from '../db/tenant-db.js';
 import { companies, companyImports } from '../db/schema.js';
 
-/** A business the company sells to (docs/crm-module.md Part 7). */
+/** A business the company sells to (docs/pipeline-module.md Part 7). */
 export interface Company {
   id: string;
   tenantId: string;

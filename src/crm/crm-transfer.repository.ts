@@ -28,7 +28,7 @@ export interface MoveResult {
   skipped: { dealId: string; clientName: string }[];
 }
 
-/** Moving deals between pipelines (docs/crm-module.md Part 3). RLS scopes everything to the company. */
+/** Moving deals between pipelines (docs/pipeline-module.md Part 3). RLS scopes everything to the company. */
 @Injectable()
 export class CrmTransferRepository {
   /**

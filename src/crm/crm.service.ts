@@ -23,6 +23,7 @@ import {
 } from './crm.repository.js';
 import type {
   AddDealsDto,
+  DealHistoryFilter,
   CreateDealDto,
   CreatePipelineDto,
   CreateStageDto,
@@ -98,7 +99,7 @@ const toPipelineResponse = (
  * the "CRM id" points at the client, which stays the source of truth for
  * name, email, phone and custom details.
  */
-/** History entries per page (docs/crm-module.md Part 5 H12). */
+/** History entries per page (docs/pipeline-module.md Part 5 H12). */
 const HISTORY_PAGE = 50;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -395,7 +396,7 @@ export class CrmService {
     });
   }
 
-  /** Anyone who can see the deal may change its remarks (docs/crm-module.md Part 5 H4). */
+  /** Anyone who can see the deal may change its remarks (docs/pipeline-module.md Part 5 H4). */
   async updateRemarks(actor: Actor, id: string, remarks: string | null): Promise<{ remarks: string | null }> {
     const value = remarks?.trim() ? remarks.trim() : null;
     return this.tenantDb.run(actor.tenant.id, async (tx) => {
@@ -413,6 +414,7 @@ export class CrmService {
     actor: Actor,
     id: string,
     cursor: string | undefined,
+    filter?: DealHistoryFilter,
   ): Promise<{ items: CrmDealLog[]; nextCursor: string | null }> {
     const before = decodeHistoryCursor(cursor);
     return this.tenantDb.run(actor.tenant.id, async (tx) => {
@@ -422,7 +424,7 @@ export class CrmService {
       }
       // The first page catches up on follow-ups the clock has failed (F4).
       if (!before) await this.crm.failOverdueFollowups(tx, id);
-      const rows = await this.crm.dealHistory(tx, id, HISTORY_PAGE + 1, before);
+      const rows = await this.crm.dealHistory(tx, id, HISTORY_PAGE + 1, before, filter);
       const items = rows.slice(0, HISTORY_PAGE);
       const last = items[items.length - 1];
       return {

@@ -4,7 +4,7 @@ import type { Actor } from '../tenancy/tenancy.types.js';
 
 /**
  * Who may use each part of the Companies API, from their role's permissions
- * (docs/role-permissions.md, docs/crm-module.md Part 7). Owners always can;
+ * (docs/role-permissions.md, docs/pipeline-module.md Part 7). Owners always can;
  * everyone else needs the `companies` menu, plus the action's key.
  */
 @Policy()

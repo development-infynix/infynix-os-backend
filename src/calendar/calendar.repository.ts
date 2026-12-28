@@ -188,7 +188,7 @@ const eventColumns = (me: string) => sql`
   ${iso(sql`e.extension_until`)} as "extensionUntil",
   e.extension_reason as "extensionReason",
   e.deal_id as "dealId",
-  -- The deal's client, or for an opportunity its company (docs/crm-module.md Part 7).
+  -- The deal's client, or for an opportunity its company (docs/pipeline-module.md Part 7).
   coalesce(fc.name, fco.name) as "clientName",
   fd.pipeline_id as "pipelineId",
   fp.name as "pipelineName",
@@ -555,7 +555,7 @@ export class CalendarRepository {
     return result.rows[0];
   }
 
-  /* ---- Follow-up form (docs/crm-module.md Part 6 §3) ---- */
+  /* ---- Follow-up form (docs/pipeline-module.md Part 6 §3) ---- */
 
   /** Pipelines the creator can pick: all of them for the Owner, else those they're on. */
   async followupPipelines(

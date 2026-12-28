@@ -197,7 +197,7 @@ export class CrmController {
     @Param('id', ParseUUIDPipe) id: string,
     @Query() query: DealHistoryQuery,
   ) {
-    return this.crm.dealHistory(actor, id, query.cursor);
+    return this.crm.dealHistory(actor, id, query.cursor, query.filter);
   }
 
   /** Replaces the deal's remarks; the old text goes into its history. */

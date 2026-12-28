@@ -1,4 +1,4 @@
-# CRM qualification plan
+# Pipeline qualification plan
 
 The design for the **Qualification actions** card in Pipeline › Actions (today a
 placeholder in `frontend/src/crm/components/CrmActions.tsx`). It covers deal
@@ -6,9 +6,9 @@ placeholder in `frontend/src/crm/components/CrmActions.tsx`). It covers deal
 **retargets**, for every pipeline type: Sales, Clients and Opportunities.
 
 - **Status:** plan only (28 Dec 2026). Nothing built.
-- **Replaces:** [crm-todo.md](crm-todo.md) §2. Once built, the as-built version
-  becomes a new Part in [crm-module.md](crm-module.md), and this file is removed.
-- **Related:** crm-module.md Part 1 (stages, board), Part 3 (deal transfer),
+- **Replaces:** [pipeline-todo.md](pipeline-todo.md) §2. Once built, the as-built version
+  becomes a new Part in [pipeline-module.md](pipeline-module.md), and this file is removed.
+- **Related:** pipeline-module.md Part 1 (stages, board), Part 3 (deal transfer),
   Part 4 (permissions), Part 5 (deal history), Part 6 (follow-ups), Part 7
   (companies and opportunities).
 
@@ -42,7 +42,7 @@ won/lost, Zoho, Frappe). We take the same approach: a **stage type**.
 | Q7 | Moving a deal out of a closed stage (won, lost, disqualified) into an open one is a **reopen**: logged, optional reason, own permission. | Agreed |
 | Q8 | Amount and close date: not part of this plan. | Deferred |
 | Q9 | Qualification checklist (BANT): not chosen for now. | Deferred |
-| Q10 | Pairing a Sales pipeline with a Clients pipeline, and calendar booking (crm-todo §2, 23 Nov): later, after this. | Deferred |
+| Q10 | Pairing a Sales pipeline with a Clients pipeline, and calendar booking (pipeline-todo §2, 23 Nov): later, after this. | Deferred |
 
 ## 3. Statuses (stage types)
 
@@ -231,7 +231,7 @@ still counts as lost in the month it was lost.
    - Closed-column styling, the reason prompt, the rating tag and menu items.
    - Open retargets, and the Retarget action in Deal transfer.
    - History lines.
-4. **Docs:** move this into crm-module.md as a new Part and remove crm-todo §2.
+4. **Docs:** move this into pipeline-module.md as a new Part and remove pipeline-todo §2.
 
 ## 14. Verification
 

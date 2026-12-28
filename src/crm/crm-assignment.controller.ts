@@ -14,7 +14,7 @@ import {
 } from './dto/crm-assignment.dto.js';
 
 /**
- * Deal assignment: /api/v1/crm (docs/crm-module.md Part 2). Reading needs
+ * Deal assignment: /api/v1/crm (docs/pipeline-module.md Part 2). Reading needs
  * `use`; every change needs `manage` (Owner and managers, until permissions
  * come from System settings).
  */

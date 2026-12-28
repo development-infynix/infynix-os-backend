@@ -19,6 +19,7 @@ import { HealthController } from './health/health.controller.js';
 import { MembersModule } from './members/members.module.js';
 import { ReportsModule } from './reports/reports.module.js';
 import { OrganisationModule } from './organisation/organisation.module.js';
+import { PaymentsModule } from './payments/payments.module.js';
 import { storageOptions } from './storage/storage.options.js';
 import { ActorResolver } from './tenancy/actor.resolver.js';
 import { TenancyModule } from './tenancy/tenancy.module.js';
@@ -70,6 +71,7 @@ import { UsersModule } from './users/users.module.js';
     ClientsModule,
     CompaniesModule,
     CrmModule,
+    PaymentsModule,
     AuthModule,
   ],
   controllers: [HealthController],

@@ -14,6 +14,7 @@ import {
 } from 'drizzle-orm';
 import type { TenantTx } from '../db/tenant-db.js';
 import { roleHasKey } from '../access/permissions.js';
+import { DEFAULT_REPORTS_TIMEZONE } from '../reports/reports.repository.js';
 import { eligibleOwners } from './crm-assignment.repository.js';
 import {
   clients,
@@ -106,7 +107,7 @@ export interface CrmDealExtras {
 /** Where an added deal came from, shown in its history. */
 export type CrmDealOrigin = 'form' | 'clients' | 'companies' | 'import';
 
-/** One line of a deal's history (docs/crm-module.md Part 5). */
+/** One line of a deal's history (docs/pipeline-module.md Part 5). */
 export interface CrmDealLog {
   id: string;
   action: CrmDealLogAction;
@@ -145,7 +146,11 @@ export interface CrmDealCard {
   assignmentSource: CrmAssignmentRule | null;
   /** The deal's active follow-up (at most one), for the card's highlight; null when none. */
   followup: CrmDealCardFollowup | null;
+  /** Under the pipeline's payment rule (docs/payments-plan.md §5); null with no rule. */
+  paymentStatus: CrmPaymentStatus | null;
 }
+
+export type CrmPaymentStatus = 'paid' | 'pending' | 'due';
 
 /** A card's active follow-up: its status (failed once its time has passed) and when it's due. */
 export interface CrmDealCardFollowup {
@@ -173,6 +178,43 @@ const activeFollowupJson = (dealId: SQL) => sql`(
    where f.deal_id = ${dealId} and f.type = 'followup' and f.deleted_at is null
      and f.status in ('follow_up', 'failed', 'request_cancelation', 'completed')
    limit 1)`;
+
+/**
+ * SQL: the deal's payment status under its pipeline's active rule, worked out
+ * now in the company timezone (docs/payments-plan.md §5): 'due' when its first
+ * unpaid cycle's date has come, 'pending' when it comes within 7 days, 'paid'
+ * when every cycle is paid (or paid so far, nothing near), null with no rule
+ * or nothing expected yet. Never stored, so it can't go stale.
+ */
+export const paymentStatusSql = (dealAlias: string) => {
+  const d = sql.raw(dealAlias);
+  return sql`(
+  select case
+           when u.n is null then 'paid'
+           when a.anchor + (u.n - 1) * r.cycle_days <= t.today then 'due'
+           when a.anchor + (u.n - 1) * r.cycle_days <= t.today + ${sql.raw(String(PAYMENT_PENDING_DAYS))} then 'pending'
+           when u.n > 1 then 'paid'
+         end
+    from payment_rules r
+    cross join lateral (
+      select z.zone, (now() at time zone z.zone)::date as today
+        from (select coalesce((select s.timezone from report_settings s limit 1), ${DEFAULT_REPORTS_TIMEZONE}) as zone) z
+    ) t
+    cross join lateral (
+      select case when r.anchor = 'pipeline' then r.start_date
+                  else greatest(r.start_date, (${d}.pipeline_joined_at at time zone t.zone)::date) end as anchor
+    ) a
+    left join lateral (
+      select g.n from generate_series(1, r.cycle_count) g(n)
+       where not exists (select 1 from payments p
+                          where p.rule_id = r.id and p.deal_id = ${d}.id and p.cycle_no = g.n and p.voided_at is null)
+       order by g.n limit 1
+    ) u on true
+   where r.pipeline_id = ${d}.pipeline_id and r.status = 'active')`;
+};
+
+/** How many days ahead a cycle counts as Pending (docs/payments-plan.md §5). */
+export const PAYMENT_PENDING_DAYS = 7;
 
 const pipelineColumns = {
   id: crmPipelines.id,
@@ -229,6 +271,7 @@ const dealCardColumns = {
   ownerName: users.fullName,
   assignmentSource: crmDeals.assignmentSource,
   followup: sql<CrmDealCardFollowup | null>`${activeFollowupJson(sql`${crmDeals.id}`)}`,
+  paymentStatus: sql<CrmPaymentStatus | null>`${paymentStatusSql('crm_deals')}`,
 };
 
 /** No query filters by tenant: RLS in TenantDb does that. */
@@ -491,7 +534,7 @@ export class CrmRepository {
   /* ── Deals ────────────────────────────────────────────────────────────── */
 
   /**
-   * F4 (docs/crm-module.md Part 6): the deal's follow-ups whose time has passed
+   * F4 (docs/pipeline-module.md Part 6): the deal's follow-ups whose time has passed
    * are saved as failed before its history is read, so the automatic entries
    * are there. Their version stays (nobody changed them).
    */
@@ -608,7 +651,7 @@ export class CrmRepository {
       start as (
         select coalesce(max(d.position) + 1, 0) as p from ${crmDeals} d where d.stage_id = (select id from st)
       ),
-      -- The pipeline's rule picks each new deal's owner (docs/crm-module.md Part 2).
+      -- The pipeline's rule picks each new deal's owner (docs/pipeline-module.md Part 2).
       -- The row lock queues concurrent adds so round robin never hands out the same turn twice.
       pipe as (
         select assignment_rule as rule, single_user_id as single, round_robin_cursor as cursor
@@ -814,6 +857,7 @@ export class CrmRepository {
       owner_name: string | null;
       assignment_source: CrmAssignmentRule | null;
       followup: CrmDealCardFollowup | null;
+      payment_status: CrmPaymentStatus | null;
     }>(sql`
       select s.id as stage_id, s.tenant_id as stage_tenant_id, s.name as stage_name,
              s.position as stage_position,
@@ -822,7 +866,7 @@ export class CrmRepository {
              t.total,
              c.id, c.kind, c.client_id, c.company_id, c.position, c.name, c.email, c.phone,
              c.website, c.contact_name, c.custom_details,
-             c.owner_id, c.owner_name, c.assignment_source, c.followup,
+             c.owner_id, c.owner_name, c.assignment_source, c.followup, c.payment_status,
              ${iso(sql`c.created_at`)} as added_at
       from ${crmPipelineStages} s
       cross join lateral (
@@ -834,7 +878,8 @@ export class CrmRepository {
                coalesce(cl.phone, co.phone) as phone, co.website, co.contact_name,
                coalesce(cl.custom_details, co.custom_details) as custom_details,
                d.owner_id, ow.full_name as owner_name, d.assignment_source,
-               ${activeFollowupJson(sql`d.id`)} as followup
+               ${activeFollowupJson(sql`d.id`)} as followup,
+               ${paymentStatusSql('d')} as payment_status
         from ${crmDeals} d
         left join ${clients} cl on cl.id = d.client_id and cl.tenant_id = d.tenant_id
         left join ${companies} co on co.id = d.company_id and co.tenant_id = d.tenant_id
@@ -888,6 +933,7 @@ export class CrmRepository {
         ownerName: row.owner_name,
         assignmentSource: row.assignment_source,
         followup: row.followup,
+        paymentStatus: row.payment_status,
       });
     }
     return { stages, columns, totals };
@@ -968,7 +1014,14 @@ export class CrmRepository {
     dealId: string,
     limit: number,
     before: { createdAt: string; id: string } | null,
+    filter?: 'payments' | 'updates',
   ): Promise<CrmDealLog[]> {
+    const only =
+      filter === 'payments'
+        ? sql`and l.action in ('payment_recorded', 'payment_voided')`
+        : filter === 'updates'
+          ? sql`and l.action = 'remarks_updated'`
+          : sql``;
     const after = before
       ? sql`and (l.created_at, l.id) < (${before.createdAt}::timestamptz, ${before.id}::uuid)`
       : sql``;
@@ -976,7 +1029,7 @@ export class CrmRepository {
       select l.id, l.action, l.actor_id as "actorId", l.actor_name as "actorName", l.details,
              to_char(l.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "createdAt"
         from ${crmDealLogs} l
-       where l.deal_id = ${dealId} ${after}
+       where l.deal_id = ${dealId} ${only} ${after}
        order by l.created_at desc, l.id desc
        limit ${limit}
     `);

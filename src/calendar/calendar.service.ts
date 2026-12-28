@@ -55,7 +55,7 @@ export interface CalendarPermissions {
   canCancel: boolean;
   canRestore: boolean;
   canDelete: boolean;
-  /** Task and follow-up: the workflow steps the viewer may take now (T7, crm-module Part 6 §2). Empty for other types. */
+  /** Task and follow-up: the workflow steps the viewer may take now (T7, pipeline-module Part 6 §2). Empty for other types. */
   actions: (AllowedAction | FollowupAllowedAction)[];
 }
 

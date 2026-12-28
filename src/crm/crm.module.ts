@@ -17,6 +17,7 @@ import { CrmService } from './crm.service.js';
 @Module({
   imports: [TenancyModule, AccessModule, ClientsModule, CompaniesModule],
   controllers: [CrmController, CrmAssignmentController, CrmTransferController],
-  providers: [CrmRepository, CrmService, CrmPolicy, CrmAssignmentRepository, CrmAssignmentService, CrmTransferRepository, CrmTransferService],
+  providers: [CrmRepository, CrmService, CrmPolicy, CrmAssignmentRepository, CrmAssignmentService, CrmTransferRepository, CrmTransferService],  // Payments check deal and pipeline visibility with it.
+  exports: [CrmRepository],
 })
 export class CrmModule {}

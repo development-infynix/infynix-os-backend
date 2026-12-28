@@ -72,7 +72,7 @@ END
 $$;--> statement-breakpoint
 CREATE TRIGGER crm_deal_log_company AFTER UPDATE OF name, website, email, phone, custom_details ON companies
   FOR EACH ROW EXECUTE FUNCTION crm_deal_log_company_edit();--> statement-breakpoint
--- [hand-written] The Companies menu and its actions (docs/crm-module.md Part 7),
+-- [hand-written] The Companies menu and its actions (docs/pipeline-module.md Part 7),
 -- and the CRM menu's new name: Pipeline (the key stays crm).
 INSERT INTO "access_items" ("key", "label", "kind", "parent_key", "sort_order") VALUES
   ('companies', 'Companies', 'menu', NULL, 15),

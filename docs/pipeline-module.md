@@ -1,6 +1,6 @@
-# CRM module
+# Pipeline module
 
-Everything the CRM does and how it's built: pipelines, stages and the board; who owns each deal; moving deals between pipelines; permissions; each deal's history and remarks; follow-ups shared with the Calendar; and companies (B2B). What's still to do is in **[crm-todo.md](crm-todo.md)**.
+The **Pipeline** menu (once called CRM; its route `/crm`, access keys `crm` / `crm.*` and code names still say crm). Everything it does and how it's built: pipelines, stages and the board; who owns each deal; moving deals between pipelines; permissions; each deal's history and remarks; follow-ups shared with the Calendar; and opportunities for companies (B2B; the Companies directory is in [company-module.md](company-module.md)). What's still to do is in **[pipeline-todo.md](pipeline-todo.md)**.
 
 This file joins six earlier docs (crm-phase1, user-deals-assignment, deal-transfer, the permissions part of crm-phase2-plan, crm-history-plan, followup-plan). Section numbers such as "§2" or decision ids such as "F4" and "H12" refer to the part they're in.
 
@@ -12,7 +12,7 @@ This file joins six earlier docs (crm-phase1, user-deals-assignment, deal-transf
 | [4. Permissions](#part-4-permissions) | Role permissions in the CRM (design in role-permissions.md) | 22 Dec 2026 |
 | [5. Deal history and remarks](#part-5-deal-history-and-remarks) | The History tab and Remarks | 23 Dec 2026 |
 | [6. Follow-ups](#part-6-follow-ups) | Follow-ups on deals, on the Calendar and in the deal drawer | 23 Dec 2026 |
-| [7. Companies and opportunities](#part-7-companies-and-opportunities) | B2B: a Companies directory and Companies pipelines | 28 Dec 2026 |
+| [7. Opportunities](#part-7-opportunities) | B2B: Opportunities pipelines for companies (directory in company-module.md) | 28 Dec 2026 |
 
 ---
 
@@ -20,7 +20,7 @@ This file joins six earlier docs (crm-phase1, user-deals-assignment, deal-transf
 
 Port of the CRM from our earlier single-tenant ERP to Infynix OS (multi-tenant): pipelines, stages, the board and deals.
 
-- **Status:** built 23 Nov 2026 (phase 1: core, assignment, transfer). Permissions and the activity log followed in Dec 2026 (Parts 4–5); payments and qualification are in [crm-todo.md](crm-todo.md).
+- **Status:** built 23 Nov 2026 (phase 1: core, assignment, transfer). Permissions and the activity log followed in Dec 2026 (Parts 4–5); payments and qualification are in [pipeline-todo.md](pipeline-todo.md).
 - **Reference backend:** https://github.com/explorewings/erp-backend/tree/main/src/crm (schema: `src/schema/crm.ts`)
 - **Reference frontend:** https://github.com/explorewings/erp-frontend/tree/main/src/crm
 - **Related docs:** [clients-module.md](clients-module.md) (clients, imports and the no-duplicates rule), [performance.md](performance.md) (round-trip rules every CRM query follows), [role-permissions.md](role-permissions.md), [calendar-module.md](calendar-module.md)
@@ -156,7 +156,7 @@ See [Part 3: Deal transfer](#part-3-deal-transfer).
 
 #### Phase 2
 
-Permissions ([Part 4](#part-4-permissions)) and the activity log, as deal history ([Part 5](#part-5-deal-history-and-remarks)), were built in Dec 2026. Payment and qualification actions are still to do: [crm-todo.md](crm-todo.md).
+Permissions ([Part 4](#part-4-permissions)) and the activity log, as deal history ([Part 5](#part-5-deal-history-and-remarks)), were built in Dec 2026. Payment and qualification actions are still to do: [pipeline-todo.md](pipeline-todo.md).
 
 ---
 
@@ -538,7 +538,7 @@ deal also gets a **Remarks** field; when remarks are replaced, the old text goes
 into the history. Planned 23 Dec 2026.
 
 - **Status:** built 23 Dec 2026 (see §8 for how it differs from the first draft).
-- **Related:** [Part 1: Core](#part-1-core), [crm-todo.md](crm-todo.md), [Part 2: Deal assignment](#part-2-deal-assignment), [role-permissions.md](role-permissions.md), [reports-module.md](reports-module.md) (same pattern as report logs)
+- **Related:** [Part 1: Core](#part-1-core), [pipeline-todo.md](pipeline-todo.md), [Part 2: Deal assignment](#part-2-deal-assignment), [role-permissions.md](role-permissions.md), [reports-module.md](reports-module.md) (same pattern as report logs)
 
 ---
 
@@ -789,7 +789,7 @@ The server checks every rule again:
 
 ### 8. Open questions
 
-Moved to [crm-todo.md](crm-todo.md).
+Moved to [pipeline-todo.md](pipeline-todo.md).
 
 ### 9. As built (23 Dec 2026)
 
@@ -817,15 +817,18 @@ Moved to [crm-todo.md](crm-todo.md).
 
 ---
 
-## Part 7: Companies and opportunities
+## Part 7: Opportunities
 
-AgencyOS's CRM held only **clients** (one person each), so it couldn't serve
-agencies that sell to businesses. Part 7 adds a **Companies** directory and
-**Companies pipelines**, whose cards are **opportunities**. Everything else
+The pipeline held only **clients** (one person each), so it couldn't serve
+agencies that sell to businesses. Part 7 adds **Opportunities pipelines**,
+whose cards are **opportunities** for companies. The Companies directory itself
+(table, duplicates, contact person, imports, page) is in
+**[company-module.md](company-module.md)**. Everything else
 that works on a deal (assignment, transfer, history, remarks, follow-ups,
 permissions, own-deal visibility) is reused unchanged.
 
 - **Status:** built 28 Dec 2026. Backend tested (tsc, vitest, migration dry-run, read-only API checks); the screens still need a browser run-through (§7).
+- **Migration:** `20261228060248_companies_opportunities` (pipeline and deal types, alongside the companies table).
 - **UI names:** the CRM menu is now **Pipeline** (labels only: the route `/crm` and the access keys `crm` / `crm.*` stay). Cards in a Companies pipeline are **Opportunities**; in a Clients pipeline, **Deals**.
 
 ### 1. Research: how other CRMs do it
@@ -856,59 +859,42 @@ Taken from this: a **separate `companies` table** (not Salesforce-style mixing);
 | B6 | Deals move or copy only between pipelines of the same type. |
 | B7 | Every company has one required **Contact person**, and its phone is that person's (**Contact phone**). Contacts are kept on the company, **not** in Clients: a company's contact person never goes into a Clients or Sales pipeline (decided 28 Dec 2026). Several contacts per company are not built. |
 
-### 3. Data (migration `20261228060248_companies_opportunities`)
+### 3. Data
 
-- **`companies`**: `id`, `tenant_id`, `name` (not blank), `website`, `email`, `phone`, `custom_details`, `created_by`, timestamps. `domain` is a generated column: the website lowercased without protocol, `www.`, port or path (`https://www.Acme.com/about` → `acme.com`). Unique per tenant, each only when present: domain, `lower(btrim(email))`, phone digits. RLS by tenant; granted to `infynix_tenant`.
 - **`crm_pipelines.kind`**: `client` (default) or `company`; unique key `(tenant_id, id, kind)` for deals to reference.
 - **`crm_deals`**: `kind` (default `client`), `client_id` now nullable, new `company_id` (cascade on company delete).
   - Composite FK `(tenant_id, pipeline_id, kind)` → pipelines: a deal always matches its pipeline's type, and a pipeline's type can't change while it has deals.
   - Check `crm_deals_subject`: client deals carry only `client_id`, company deals only `company_id`.
   - Partial unique keys: one deal per client per pipeline (`kind='client'`), one opportunity per company per pipeline (`kind='company'`).
 - **History:** new action `company_edited`, logged by trigger `crm_deal_log_company` on every opportunity of the edited company (same shape as `client_edited`, plus `website` and `contactName`).
-- **Contact person** (migration `20261228102855_company_contact`): `companies.contact_name`, required (not null, check `companies_contact_name_not_blank`). A database that already had companies gets "Not set" for them. `phone` stays the column name; the UI calls it **Contact phone**. Required on the company form, the Add opportunity form (for a new company; picking one already on file needs none) and every import row (a row without it is invalid). Searched by the Companies list, the board search and the search dialog; shown in the Companies table's **Contact** column (name, phone under it), the company drawer and the opportunity drawer.
-- **Access catalogue:** menu `companies` and actions `companies.add`, `companies.delete` (edit and delete), `companies.select`; backfilled to manager and staff roles. The `crm` menu's label is now "Pipeline".
-
-- **Company imports** (migration `20261228063524_company_imports`, built 28 Dec 2026): `company_imports` (same shape as `client_imports`, at most 500 rows) and `companies.import_id` (FK on `(tenant_id, import_id)`, `ON DELETE SET NULL ("import_id")`). New action `companies.import` "Import companies", backfilled to manager and staff. A row needs only a name; a bad website or email makes it invalid; a website domain, email or phone already on file (or earlier in the file) makes it a duplicate, which isn't created again but can still go into the pipeline.
+- **Access catalogue:** the `crm` menu's label is now "Pipeline" (key unchanged). The Companies menu and actions are in company-module.md §6.
 
 ### 4. API
 
-| Method | Path | Notes |
-|---|---|---|
-| GET | `/companies?page&q` | Paged list; search on name, website, email, phone |
-| GET | `/companies/similar?name&excludeId` | Same-name warning for the form |
-| GET | `/companies/:id` | |
-| POST | `/companies` | 409 with "A company with this website already exists: Acme." on a duplicate |
-| PATCH | `/companies/:id` | `''` clears a field |
-| DELETE | `/companies/:id`, `/companies` (bulk `ids`) | Opportunities go with it; import counts follow |
-| GET | `/companies?importId=` · `/companies/ids?importId=` | One import's companies (filter, select by import) |
-| POST | `/companies/import` | One chunk `{ importId, companies[] }` → `created`, `skipped`, `duplicates`, `existingCompanyIds` |
-| POST/GET/PATCH/DELETE | `/company-imports` (+ `/search`, `/:id`, `/:id/companies?limit=`) | Same as `/client-imports` |
+The `/companies` and `/company-imports` routes are in company-module.md §6. Pipeline changes:
 
-CRM changes:
 
 - `POST/PATCH /crm/pipelines` take `kind`. Changing it on a pipeline with deals → 409 `pipeline_has_deals`.
-- `POST /crm/deals` in a Companies pipeline takes `companyId` or new-company fields (`name`, `website`, `email`, `phone`, `customDetails`); a duplicate company is reused (`existingClient: true`).
+- `POST /crm/deals` in a Companies pipeline takes `companyId` or new-company fields (`name`, `contactName` (required), `website`, `email`, `phone`, `customDetails`); a duplicate company is reused (`existingClient: true`).
 - `POST /crm/deals/bulk` takes `companyIds` (origin `companies`) for Companies pipelines.
 - A subject or target pipeline of the wrong type → 400 `pipeline_kind_mismatch` (add, move, copy).
-- Board, card and search responses carry `kind`, `clientId`, `companyId`, `website`; `name`/`email`/`phone`/`customDetails` come from the client or the company.
+- Board, card and search responses carry `kind`, `clientId`, `companyId`, `website`, `contactName`; `name`/`email`/`phone`/`customDetails` come from the client or the company.
 
 ### 5. Code map
 
-- **Backend:** `src/companies/` (repository, service with duplicate check, `CompanyPolicy`, controller, DTOs, spec); `crm.repository.ts` (`pipelineKinds`, `findDealBySubject`, `addExistingSubjects`, `dealCardForSubject`, joins on clients and companies); `crm.service.ts` (`resolveCompany`, kind checks); `crm-transfer.*` (same-type rule); `calendar.repository.ts` (follow-up deal names from client or company).
-- **Frontend:** `lib/companies.ts`; `companies/` (`CompaniesPage`, `CompanyFields`, `AddCompanyDialog`, `CompanyDetailsDrawer`); route `/companies` (`page`, `q`, `importId`); Sidebar entry.
-  - Imports reuse the Clients screens through an `ImportSubject` (`lib/imports.ts`: `CLIENT_IMPORTS`, `COMPANY_IMPORTS`, `importSubject(kind)`): `ClientImportModal`, `ClientImportsPanel`, `ClientImportCard`, `ImportsList`, `ClientSelectionMenu` and the Pipeline page's `AddFromImportsDrawer` take a `subject`. The shared page controls (tabs, Add menu, import filter) are in `clients/components/DirectoryTools.tsx`. `useAddToPipeline` takes `kind` so company ids go as `companyIds`. CRM: Opportunities template (`crm/templates.ts`, sets `kind`) in `AddPipelineDrawer`, type label in pipeline lists, `AddDealDialog` opportunity form, company panel in `DealDetailsDrawer`, `dealNoun`/`subjectNoun` labels, same-type filter in `DealTransferDrawer` and `ClientCrmModal` (with `kind`), `company_edited` in `DealHistory`.
+- **Backend:** `crm.repository.ts` (`pipelineKinds`, `findDealBySubject`, `addExistingSubjects`, `dealCardForSubject`, joins on clients and companies); `crm.service.ts` (`resolveCompany`, kind checks); `crm-transfer.*` (same-type rule); `calendar.repository.ts` (follow-up deal names from client or company, pipeline kind for the form's wording).
+- **Frontend:** Opportunities template (`crm/templates.ts`, sets `kind`) in `AddPipelineDrawer`; `AddDealDialog` opportunity form (`CompanyFields`); Form, Existing import and Import data for companies on the Pipeline page (`importSubject(kind)`, `AddFromImportsDrawer`); company panel in `DealDetailsDrawer`; `dealNoun`/`subjectNoun` labels; same-type filter in `DealTransferDrawer` and `ClientCrmModal` (with `kind`); `company_edited` in `DealHistory`; "Company" wording in the follow-up form and event drawer.
 
-### 6. Not built (see crm-todo.md)
+### 6. Not built (see pipeline-todo.md)
 
 Several contacts per company, amount and close date, and changing a pipeline's type from Manage pipelines (the API supports it while the pipeline is empty).
 
 ### 7. Manual run-through
 
-- [ ] Create a pipeline from the Opportunities template; Add offers only the opportunity form.
+The Companies page and imports have their own checklist in company-module.md §8.
+
+- [ ] Create a pipeline from the Opportunities template; Add offers only the opportunity form, which needs a contact person for a new company.
 - [ ] Add an opportunity with a website that matches an existing company: the company is reused.
-- [ ] Companies page: add, edit, delete, search, select → Pipeline (only Opportunities pipelines offered), on desktop and mobile.
-- [ ] Companies › Imports: import a spreadsheet (website column mapped), View rows filters the list, rename, Move to pipeline, delete. A row with a known website is counted as already in Companies.
 - [ ] Opportunities pipeline › Add opportunity › Existing import and Import data add companies as opportunities.
-- [ ] Opportunity: move stages, remarks, schedule a follow-up, History shows `company_edited` after editing the company.
-- [ ] Transfer from a Companies pipeline offers only Companies pipelines.
-- [ ] Staff without `companies.*` actions don't see Add, Delete or selection.
+- [ ] Opportunity: move stages, remarks, schedule a follow-up (the form says Company), History shows `company_edited` after editing the company.
+- [ ] Transfer from an Opportunities pipeline offers only Opportunities pipelines.

@@ -1,0 +1,117 @@
+import { Can } from '@nestjs/authorization';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Put,
+  Query,
+} from '@nestjs/common';
+import { CurrentActor } from '../tenancy/actor.resolver.js';
+import type { Actor } from '../tenancy/tenancy.types.js';
+import {
+  FilterSearchQuery,
+  ListPaymentsQuery,
+  ListRulesQuery,
+  RecordPaymentDto,
+  SavePaymentRuleDto,
+  VoidPaymentDto,
+} from './dto/payments.dto.js';
+import { PaymentPolicy } from './payment.policy.js';
+import { PaymentsService } from './payments.service.js';
+
+/**
+ * Payments (docs/payments-plan.md): a pipeline's payment rule under
+ * /crm/pipelines/:id/payment-rule, a deal's payments under
+ * /crm/deals/:id/payments, and the ledger under /payments.
+ */
+@Controller()
+export class PaymentsController {
+  constructor(private readonly payments: PaymentsService) {}
+
+  @Get('crm/pipelines/:id/payment-rule')
+  @Can(PaymentPolicy, 'pipeline')
+  async rule(@CurrentActor() actor: Actor, @Param('id', ParseUUIDPipe) id: string) {
+    return { rule: await this.payments.pipelineRule(actor, id) };
+  }
+
+  @Put('crm/pipelines/:id/payment-rule')
+  @Can(PaymentPolicy, 'rules')
+  saveRule(
+    @CurrentActor() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SavePaymentRuleDto,
+  ) {
+    return this.payments.saveRule(actor, id, dto);
+  }
+
+  @Delete('crm/pipelines/:id/payment-rule')
+  @HttpCode(204)
+  @Can(PaymentPolicy, 'rules')
+  archiveRule(@CurrentActor() actor: Actor, @Param('id', ParseUUIDPipe) id: string) {
+    return this.payments.archiveRule(actor, id);
+  }
+
+  @Get('crm/deals/:id/payments')
+  @Can(PaymentPolicy, 'pipeline')
+  dealPayments(@CurrentActor() actor: Actor, @Param('id', ParseUUIDPipe) id: string) {
+    return this.payments.dealPayments(actor, id);
+  }
+
+  @Post('crm/deals/:id/payments')
+  @Can(PaymentPolicy, 'record')
+  record(
+    @CurrentActor() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: RecordPaymentDto,
+  ) {
+    return this.payments.record(actor, id, dto);
+  }
+
+  @Get('payments')
+  @Can(PaymentPolicy, 'use')
+  list(@CurrentActor() actor: Actor, @Query() query: ListPaymentsQuery) {
+    return this.payments.list(actor, query);
+  }
+
+  /** Declared before `payments/:id`. */
+  @Get('payments/rules')
+  @Can(PaymentPolicy, 'use')
+  async rules(@CurrentActor() actor: Actor, @Query() query: ListRulesQuery) {
+    return { items: await this.payments.listRules(actor, query.status) };
+  }
+
+  @Get('payments/recorders')
+  @Can(PaymentPolicy, 'use')
+  async recorders(@CurrentActor() actor: Actor, @Query() query: FilterSearchQuery) {
+    return { items: await this.payments.recorders(actor, query.q) };
+  }
+
+  /** Pipelines for the ledger's filter (the Payments menu may not include the Pipeline menu). */
+  @Get('payments/pipelines')
+  @Can(PaymentPolicy, 'use')
+  async pipelines(@CurrentActor() actor: Actor, @Query() query: FilterSearchQuery) {
+    return { items: await this.payments.pipelines(actor, query.q) };
+  }
+
+  @Get('payments/:id')
+  @Can(PaymentPolicy, 'use')
+  get(@CurrentActor() actor: Actor, @Param('id', ParseUUIDPipe) id: string) {
+    return this.payments.get(actor, id);
+  }
+
+  @Post('payments/:id/void')
+  @HttpCode(204)
+  @Can(PaymentPolicy, 'void')
+  void(
+    @CurrentActor() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: VoidPaymentDto,
+  ) {
+    return this.payments.void(actor, id, dto.reason);
+  }
+}

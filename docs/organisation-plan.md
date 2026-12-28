@@ -6,7 +6,7 @@ Payments. Item planned 23 Dec 2026.
 
 - **Status:** first cut built 23 Dec 2026 (see "First cut" below); the rest of this plan is still to come, field by field as the owner asks.
 - **Where:** Admin › Users › **Manage** (the Roles tab renamed). The Owner card is replaced by an **Organisation** card that opens the Organisation settings drawer; Manager and Staff keep their permission cards, each with its own look.
-- **Related:** [role-permissions.md](role-permissions.md), [clients-module.md](clients-module.md), [crm-todo.md](crm-todo.md)
+- **Related:** [role-permissions.md](role-permissions.md), [clients-module.md](clients-module.md), [pipeline-todo.md](pipeline-todo.md)
 
 ---
 

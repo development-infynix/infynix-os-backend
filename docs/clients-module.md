@@ -7,6 +7,7 @@ The client directory is the source of truth for companies the workspace serves. 
 - **Frontend:** React 19 · TanStack Router/Query · Tailwind 4
 - **Migrations:** `drizzle/20261117104335_wet_cannonball/migration.sql` (clients), `drizzle/20261117185938_thankful_the_stranger/migration.sql` (imports)
 - **Related access doc:** [access-model.md](access-model.md)
+- **Companies (B2B):** [company-module.md](company-module.md) works the same way for businesses
 
 ---
 

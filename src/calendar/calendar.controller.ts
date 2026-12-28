@@ -67,7 +67,7 @@ export class CalendarController {
     return this.calendar.people(actor, (q ?? '').trim().slice(0, 100), parsed, purpose === 'assign');
   }
 
-  /** Follow-up form (docs/crm-module.md Part 6 §3): pipelines, then assignees, then deals. */
+  /** Follow-up form (docs/pipeline-module.md Part 6 §3): pipelines, then assignees, then deals. */
   @Get('followup/pipelines')
   @Can(CalendarPolicy, 'use')
   followupPipelines(@CurrentActor() actor: Actor) {

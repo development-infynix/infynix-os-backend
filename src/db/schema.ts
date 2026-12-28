@@ -8,6 +8,7 @@ import {
   index,
   integer,
   jsonb,
+  numeric,
   pgEnum,
   pgPolicy,
   pgRole,
@@ -334,9 +335,9 @@ export const clients = pgTable.withRLS(
 
 /**
  * A business the company sells to (B2B), the subject of opportunities in
- * Companies pipelines (docs/crm-module.md Part 7). Built like `clients`.
+ * Companies pipelines (docs/pipeline-module.md Part 7). Built like `clients`.
  */
-/** One row of a company import, as received (docs/crm-module.md Part 7). */
+/** One row of a company import, as received (docs/pipeline-module.md Part 7). */
 export interface CompanyImportRow {
   name: string;
   contactName: string | null;
@@ -445,7 +446,7 @@ export const companies = pgTable.withRLS(
 
 /**
  * How a pipeline picks the owner of new deals, and how a deal's current owner
- * was assigned (see docs/crm-module.md Part 2). `manual` as a source means
+ * was assigned (see docs/pipeline-module.md Part 2). `manual` as a source means
  * a person picked the owner in the deal drawer.
  */
 export const CRM_ASSIGNMENT_RULES = [
@@ -460,7 +461,7 @@ const assignmentValues = sql.raw(
 );
 
 /**
- * Who a pipeline's deals are for (docs/crm-module.md Part 7): `client`
+ * Who a pipeline's deals are for (docs/pipeline-module.md Part 7): `client`
  * pipelines hold deals on clients (people), `company` pipelines hold
  * opportunities on companies. Fixed once the pipeline has deals.
  */
@@ -626,9 +627,15 @@ export const crmDeals = pgTable.withRLS(
     remarks: text('remarks'),
     /**
      * The deal this one was copied from by Add to another pipeline
-     * (docs/crm-module.md Part 5 H1); null for others, or once that deal is deleted.
+     * (docs/pipeline-module.md Part 5 H1); null for others, or once that deal is deleted.
      */
     sourceDealId: uuid('source_deal_id'),
+    /**
+     * When the deal entered its current pipeline: set on insert, and reset by
+     * the `crm_deals_pipeline_joined` trigger when it moves to another one.
+     * A payment rule anchored on the deal counts from here (docs/payments-plan.md P2).
+     */
+    pipelineJoinedAt: timestamptz('pipeline_joined_at').notNull().defaultNow(),
     createdAt: timestamptz('created_at').notNull().defaultNow(),
     updatedAt: timestamptz('updated_at')
       .notNull()
@@ -637,6 +644,8 @@ export const crmDeals = pgTable.withRLS(
   },
   (t) => [
     check('crm_deals_remarks_length', sql`char_length(${t.remarks}) <= 2000`),
+    // Target for tenant-safe foreign keys from payments.
+    uniqueIndex('crm_deals_tenant_id_id_key').on(t.tenantId, t.id),
     foreignKey({
       name: 'crm_deals_source_deal_fk',
       columns: [t.sourceDealId],
@@ -655,7 +664,7 @@ export const crmDeals = pgTable.withRLS(
     uniqueIndex('crm_deals_tenant_pipeline_company_key')
       .on(t.tenantId, t.pipelineId, t.companyId)
       .where(sql`kind = 'company'`),
-    // Exactly the subject its kind needs (docs/crm-module.md Part 7).
+    // Exactly the subject its kind needs (docs/pipeline-module.md Part 7).
     check(
       'crm_deals_subject',
       sql`(kind = 'client' AND client_id IS NOT NULL AND company_id IS NULL) OR (kind = 'company' AND company_id IS NOT NULL AND client_id IS NULL)`,
@@ -725,9 +734,9 @@ export const CRM_DEAL_LOG_ACTIONS = [
   'owner_changed',
   'remarks_updated',
   'client_edited',
-  // The opportunity's company was edited (docs/crm-module.md Part 7).
+  // The opportunity's company was edited (docs/pipeline-module.md Part 7).
   'company_edited',
-  // Follow-ups on the deal (docs/crm-module.md Part 6 F10).
+  // Follow-ups on the deal (docs/pipeline-module.md Part 6 F10).
   'followup_scheduled',
   'followup_rescheduled',
   'followup_edited',
@@ -747,11 +756,14 @@ export const CRM_DEAL_LOG_ACTIONS = [
   'followup_cancel_withdrawn',
   // The creator or Owner approved a completed follow-up: it ends, with its notes and outcome.
   'followup_approved',
+  // Payments on the deal (docs/payments-plan.md), written by the payments triggers.
+  'payment_recorded',
+  'payment_voided',
 ] as const;
 export type CrmDealLogAction = (typeof CRM_DEAL_LOG_ACTIONS)[number];
 
 /**
- * A deal's history (docs/crm-module.md Part 5). Written only by the
+ * A deal's history (docs/pipeline-module.md Part 5). Written only by the
  * `crm_deal_log` triggers on crm_deals and clients, in the same statement as
  * the change; the tenant role may read and insert, never edit. Names are
  * stored as they were (H6). `actor_id` null with `details.automatic` marks a
@@ -967,7 +979,7 @@ export type ReportSettingsRow = typeof reportSettings.$inferSelect;
 
 export const CALENDAR_EVENT_TYPES = ['announcement', 'meeting', 'task', 'followup'] as const;
 
-/** Follow-up statuses (docs/crm-module.md Part 6 F3); `failed` is also derived from the clock (F4). */
+/** Follow-up statuses (docs/pipeline-module.md Part 6 F3); `failed` is also derived from the clock (F4). */
 export const FOLLOWUP_STATUSES = ['follow_up', 'request_cancelation', 'completed', 'failed', 'cancelled', 'approved'] as const;
 export type FollowupStatus = (typeof FOLLOWUP_STATUSES)[number];
 
@@ -1232,3 +1244,161 @@ export const organisationSettings = pgTable.withRLS(
     tenantIsolation(t.tenantId),
   ],
 );
+
+/* ── Payments (docs/payments-plan.md) ─────────────────────────────────────── */
+
+export const PAYMENT_METHODS = ['upi', 'bank_transfer', 'cash', 'card', 'net_banking'] as const;
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+/** A rule may also accept any method. */
+export type PaymentRuleMethod = PaymentMethod | 'any';
+export type PaymentRuleAnchor = 'pipeline' | 'deal_joined';
+
+const methodList = PAYMENT_METHODS.map((m) => `'${m}'`).join(', ');
+
+/**
+ * A pipeline's payment rule: one-time (1 cycle) or recurring (2-60 cycles every
+ * 1-365 days). One active rule per pipeline; once a payment uses it, its terms
+ * are fixed and a change archives it and starts a new one (P1, P7).
+ */
+export const paymentRules = pgTable.withRLS(
+  'payment_rules',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references((): AnyPgColumn => tenants.id, { onDelete: 'cascade' }),
+    pipelineId: uuid('pipeline_id').notNull(),
+    title: text().notNull(),
+    amount: numeric({ precision: 12, scale: 2, mode: 'string' }).notNull(),
+    method: text().$type<PaymentRuleMethod>().notNull().default('any'),
+    cycleCount: smallint('cycle_count').notNull().default(1),
+    /** Days between cycles; kept (unused) on one-time rules. */
+    cycleDays: smallint('cycle_days').notNull().default(30),
+    /** Due dates from the rule's start for every deal, or from each deal's joining date (P2). */
+    anchor: text().$type<PaymentRuleAnchor>().notNull().default('pipeline'),
+    startDate: date('start_date', { mode: 'string' }).notNull(),
+    status: text().$type<'active' | 'archived'>().notNull().default('active'),
+    remarks: text(),
+    createdBy: uuid('created_by').references((): AnyPgColumn => users.id, { onDelete: 'set null' }),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    archivedAt: timestamptz('archived_at'),
+    archivedBy: uuid('archived_by').references((): AnyPgColumn => users.id, { onDelete: 'set null' }),
+  },
+  (t) => [
+    uniqueIndex('payment_rules_tenant_id_id_key').on(t.tenantId, t.id),
+    // One active rule per pipeline.
+    uniqueIndex('payment_rules_active_pipeline_key')
+      .on(t.tenantId, t.pipelineId)
+      .where(sql`${t.status} = 'active'`),
+    index('payment_rules_pipeline_idx').on(t.pipelineId),
+    foreignKey({
+      name: 'payment_rules_pipeline_fk',
+      columns: [t.tenantId, t.pipelineId],
+      foreignColumns: [crmPipelines.tenantId, crmPipelines.id],
+    }).onDelete('cascade'),
+    check('payment_rules_title', sql`length(btrim(${t.title})) between 1 and 120`),
+    check('payment_rules_amount', sql`${t.amount} > 0`),
+    check('payment_rules_method', sql.raw(`method IN ('any', ${methodList})`)),
+    check('payment_rules_cycle_count', sql`${t.cycleCount} between 1 and 60`),
+    check('payment_rules_cycle_days', sql`${t.cycleDays} between 1 and 365`),
+    check('payment_rules_anchor', sql`${t.anchor} in ('pipeline', 'deal_joined')`),
+    check('payment_rules_status', sql`${t.status} in ('active', 'archived')`),
+    check('payment_rules_remarks', sql`char_length(${t.remarks}) <= 1000`),
+    check(
+      'payment_rules_archived',
+      sql`(${t.status} = 'archived') = (${t.archivedAt} is not null)`,
+    ),
+    tenantIsolation(t.tenantId),
+  ],
+);
+
+/**
+ * The payments ledger: what was received, never edited or deleted, only voided
+ * with a reason (P7). A rule payment fills one cycle of its rule; a free-form
+ * payment has no rule. The deal's subject and pipeline are copied so the
+ * record outlives a deleted deal.
+ */
+export const payments = pgTable.withRLS(
+  'payments',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references((): AnyPgColumn => tenants.id, { onDelete: 'cascade' }),
+    dealId: uuid('deal_id'),
+    clientId: uuid('client_id'),
+    companyId: uuid('company_id'),
+    pipelineId: uuid('pipeline_id'),
+    /** The subject's name when recorded, shown if the client or company goes. */
+    subjectName: text('subject_name').notNull(),
+    ruleId: uuid('rule_id'),
+    cycleNo: smallint('cycle_no'),
+    title: text().notNull(),
+    amount: numeric({ precision: 12, scale: 2, mode: 'string' }).notNull(),
+    method: text().$type<PaymentMethod>().notNull(),
+    /** Invoice or transaction reference; optional for now (P5). */
+    reference: text(),
+    paidOn: date('paid_on', { mode: 'string' }).notNull(),
+    remarks: text(),
+    recordedBy: uuid('recorded_by').references((): AnyPgColumn => users.id, { onDelete: 'set null' }),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    voidedAt: timestamptz('voided_at'),
+    voidedBy: uuid('voided_by').references((): AnyPgColumn => users.id, { onDelete: 'set null' }),
+    voidReason: text('void_reason'),
+  },
+  (t) => [
+    index('payments_deal_idx').on(t.tenantId, t.dealId),
+    index('payments_pipeline_paid_idx').on(t.tenantId, t.pipelineId, t.paidOn),
+    index('payments_paid_on_idx').on(t.tenantId, t.paidOn, t.createdAt),
+    index('payments_recorded_by_idx').on(t.tenantId, t.recordedBy),
+    index('payments_rule_idx').on(t.ruleId),
+    // A cycle is paid once (a voided payment frees it).
+    uniqueIndex('payments_rule_deal_cycle_key')
+      .on(t.ruleId, t.dealId, t.cycleNo)
+      .where(sql`${t.voidedAt} is null and ${t.ruleId} is not null`),
+    // The migration writes ON DELETE SET NULL ("deal_id"), ("pipeline_id"),
+    // ("client_id"), ("company_id"), ("rule_id"): the ledger outlives them.
+    foreignKey({
+      name: 'payments_deal_fk',
+      columns: [t.tenantId, t.dealId],
+      foreignColumns: [crmDeals.tenantId, crmDeals.id],
+    }).onDelete('set null'),
+    foreignKey({
+      name: 'payments_pipeline_fk',
+      columns: [t.tenantId, t.pipelineId],
+      foreignColumns: [crmPipelines.tenantId, crmPipelines.id],
+    }).onDelete('set null'),
+    foreignKey({
+      name: 'payments_client_fk',
+      columns: [t.tenantId, t.clientId],
+      foreignColumns: [clients.tenantId, clients.id],
+    }).onDelete('set null'),
+    foreignKey({
+      name: 'payments_company_fk',
+      columns: [t.tenantId, t.companyId],
+      foreignColumns: [companies.tenantId, companies.id],
+    }).onDelete('set null'),
+    // ON DELETE SET NULL ("rule_id") in the migration: a deleted pipeline takes
+    // its rules; the payments keep their copied title, amount and cycle.
+    foreignKey({
+      name: 'payments_rule_fk',
+      columns: [t.tenantId, t.ruleId],
+      foreignColumns: [paymentRules.tenantId, paymentRules.id],
+    }).onDelete('set null'),
+    check('payments_title', sql`length(btrim(${t.title})) between 1 and 120`),
+    check('payments_amount', sql`${t.amount} > 0`),
+    check('payments_method', sql.raw(`method IN (${methodList})`)),
+    // A rule payment has a cycle; a free-form one has neither (a cycle may
+    // outlive its rule's deletion).
+    check('payments_rule_cycle', sql`${t.ruleId} is null or ${t.cycleNo} is not null`),
+    check('payments_cycle_no', sql`${t.cycleNo} between 1 and 60`),
+    check('payments_reference', sql`char_length(${t.reference}) <= 100`),
+    check('payments_remarks', sql`char_length(${t.remarks}) <= 1000`),
+    check(
+      'payments_void',
+      sql`(${t.voidedAt} is null) = (${t.voidReason} is null) and char_length(${t.voidReason}) <= 500`,
+    ),
+    tenantIsolation(t.tenantId),
+  ],
+);
+

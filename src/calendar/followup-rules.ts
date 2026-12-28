@@ -4,7 +4,7 @@ import type { CalendarEventView, LogEntry, TaskPatch } from './calendar.reposito
 import type { Viewer } from './task-rules.js';
 
 /*
- * Follow-up rules (docs/crm-module.md Part 6 §2) as pure functions over a row:
+ * Follow-up rules (docs/pipeline-module.md Part 6 §2) as pure functions over a row:
  * what status it's in now, which steps a viewer may take, what a step or an
  * edit writes. Roles: A the assignee, C the creator, O the Owner (who holds
  * every creator right, as with tasks).

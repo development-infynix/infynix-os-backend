@@ -271,9 +271,17 @@ export class UpdateDealRemarksDto {
 }
 
 /** ?cursor=: where the next page of a deal's history starts (the previous page's nextCursor). */
+export const DEAL_HISTORY_FILTERS = ['payments', 'updates'] as const;
+export type DealHistoryFilter = (typeof DEAL_HISTORY_FILTERS)[number];
+
 export class DealHistoryQuery {
   @IsOptional()
   @IsString()
   @MaxLength(100)
   cursor?: string;
+
+  /** Only payments (recorded, voided) or only updates (remarks); all entries when absent. */
+  @IsOptional()
+  @IsIn(DEAL_HISTORY_FILTERS)
+  filter?: DealHistoryFilter;
 }

@@ -1,10 +1,10 @@
 # Role permissions
 
-What each role may open and do, set once per role instead of per person. Phase 2 item 1 of the CRM ([crm-module.md › Permissions](crm-module.md#part-4-permissions)).
+What each role may open and do, set once per role instead of per person. Phase 2 item 1 of the CRM ([pipeline-module.md › Permissions](pipeline-module.md#part-4-permissions)).
 
 - **Status:** built 22 Dec 2026 (backend, frontend, unit tests). Migration `drizzle/20261222103713_role_permissions` applied.
 - **Replaces:** per-person menu ticks in the user drawer ([access-model.md](access-model.md)), and the fixed `use` / `manage` split inside the CRM (`CrmPolicy`).
-- **Related:** [access-model.md](access-model.md), [crm-module.md](crm-module.md), [crm-module.md › Deal assignment](crm-module.md#part-2-deal-assignment), [crm-module.md › Deal transfer](crm-module.md#part-3-deal-transfer), [clients-module.md](clients-module.md), [performance.md](performance.md)
+- **Related:** [access-model.md](access-model.md), [pipeline-module.md](pipeline-module.md), [pipeline-module.md › Deal assignment](pipeline-module.md#part-2-deal-assignment), [pipeline-module.md › Deal transfer](pipeline-module.md#part-3-deal-transfer), [clients-module.md](clients-module.md), [performance.md](performance.md)
 
 **Where it lives:** Admin › Users, which gets two tabs: **Users** (today's list) and **Roles**.
 
@@ -44,7 +44,7 @@ reports.post    action  parent reports    (and reports.view_staff "View and revi
 | R7 | **The CRM's Actions tab is a permission** (`crm.actions`). Without it the tab doesn't show. Each card on it is a permission of its own (section 3), so a role can have the tab with only some cards. A card's permission also governs the same action elsewhere, for example Move to pipeline in the board's Select menu. |
 | R8 | **The server checks every permission**, not only the screen: a route needs its key or answers 403. Hiding a button is never the only guard. |
 | R9 | **Pipeline access lists stay.** Seeing a pipeline still needs a membership row (Owner excepted); acting in it needs the permission too. |
-| R10 | **Deal visibility is unchanged:** managers and staff see only the deals they own ([crm-module.md › Deal visibility](crm-module.md#deal-visibility)). Permissions decide what they can do, not which deals they see. |
+| R10 | **Deal visibility is unchanged:** managers and staff see only the deals they own ([pipeline-module.md › Deal visibility](pipeline-module.md#deal-visibility)). Permissions decide what they can do, not which deals they see. |
 | R11 | **Changes apply on the next request.** The session's `access` list is read per request, as today, so nobody needs to sign out. |
 
 ---
