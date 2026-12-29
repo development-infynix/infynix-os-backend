@@ -14,12 +14,14 @@ import {
   type AssignmentOverview,
 } from './crm-assignment.repository.js';
 import { CrmRepository, type CrmDealCard } from './crm.repository.js';
-import type {
-  AccessListDto,
-  AssignmentRuleDto,
-  DistributeDto,
-  TransferDto,
-  UnassignDto,
+import {
+  isStatusToggles,
+  type AccessListDto,
+  type AssignmentRuleDto,
+  type DistributeDto,
+  type StatusSettingsDto,
+  type TransferDto,
+  type UnassignDto,
 } from './dto/crm-assignment.dto.js';
 
 /**
@@ -58,6 +60,18 @@ export class CrmAssignmentService {
   overview(actor: Actor, pipelineId: string): Promise<AssignmentOverview & { chunkSize: number }> {
     return this.tenantDb.run(actor.tenant.id, async (tx) => {
       await this.assertCanSee(tx, actor, pipelineId);
+      return this.readOverview(tx, pipelineId);
+    });
+  }
+
+  /** Deal permissions and Stale days for the pipeline (docs/crm-statuses.md §4, Q17). */
+  setStatusSettings(actor: Actor, pipelineId: string, dto: StatusSettingsDto) {
+    if (!isStatusToggles(dto.statusPermissions)) {
+      throw new BadRequestException('statusPermissions takes the status choices as true or false.');
+    }
+    return this.tenantDb.run(actor.tenant.id, async (tx) => {
+      await this.assertCanSee(tx, actor, pipelineId);
+      await this.assignment.setStatusSettings(tx, pipelineId, dto.statusPermissions, dto.staleDays);
       return this.readOverview(tx, pipelineId);
     });
   }

@@ -49,6 +49,8 @@ export interface CalendarEventView {
   pipelineKind: 'client' | 'company' | null;
   failedReason: string | null;
   reopenReason: string | null;
+  /** Follow-up only: 'no_answer' when the assignee reported no answer (docs/crm-statuses.md §3). */
+  outcome: 'no_answer' | null;
   /** Follow-up only: the start of its due day in the company timezone (the assignee acts from then). */
   dueDayStart: string | null;
 }
@@ -93,6 +95,7 @@ export type TaskColumn =
   | 'extension_reason'
   | 'failed_reason'
   | 'reopen_reason'
+  | 'outcome'
   | 'deal_id';
 export type TaskPatch = Partial<Record<TaskColumn, string | number | Date | null>>;
 
@@ -195,6 +198,7 @@ const eventColumns = (me: string) => sql`
   fp.kind as "pipelineKind",
   e.failed_reason as "failedReason",
   e.reopen_reason as "reopenReason",
+  e.outcome,
   case when e.type = 'followup' then ${iso(sql`(date_trunc('day', e.ends_at at time zone tz.zone) at time zone tz.zone)`)} end
     as "dueDayStart"`;
 

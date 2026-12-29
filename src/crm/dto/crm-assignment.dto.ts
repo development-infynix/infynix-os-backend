@@ -5,12 +5,16 @@ import {
   IsArray,
   IsBoolean,
   IsIn,
+  IsInt,
+  IsObject,
   IsOptional,
+  Max,
+  Min,
   IsUUID,
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
-import { CRM_ASSIGNMENT_RULES, type CrmAssignmentRule } from '../../db/schema.js';
+import { CRM_ASSIGNMENT_RULES, CRM_STATUS_CHOICES, type CrmAssignmentRule, type CrmDealStatusChoice } from '../../db/schema.js';
 
 const DISTRIBUTE_METHODS = ['round_robin', 'single_user'] as const;
 
@@ -22,6 +26,30 @@ export class AssignmentRuleDto {
   @ValidateIf((dto: AssignmentRuleDto) => dto.rule === 'single_user')
   @IsUUID()
   singleUserId?: string;
+}
+
+/**
+ * Deal assign tab: which statuses (and reopen) assignees may choose by hand,
+ * and after how many days without activity a deal shows Stale (null = off).
+ * Keys outside the choices, or non-boolean values, are refused.
+ */
+export class StatusSettingsDto {
+  @IsObject()
+  statusPermissions!: Partial<Record<CrmDealStatusChoice, boolean>>;
+
+  @ValidateIf((_o, value) => value !== null)
+  @IsInt()
+  @Min(1)
+  @Max(365)
+  staleDays!: number | null;
+}
+
+/** The service checks the toggles' keys and values with this. */
+export function isStatusToggles(value: unknown): boolean {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  return Object.entries(value).every(
+    ([key, on]) => (CRM_STATUS_CHOICES as readonly string[]).includes(key) && typeof on === 'boolean',
+  );
 }
 
 /** Share (round robin) or Give (single user) the oldest unassigned deals. */

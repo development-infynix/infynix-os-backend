@@ -1,13 +1,14 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { assertContact, normalizeContact } from '../clients/clients.service.js';
 import { ClientsRepository, type Client } from '../clients/clients.repository.js';
 import { CompaniesRepository, type Company } from '../companies/companies.repository.js';
-import type { CrmPipelineKind } from '../db/schema.js';
+import { CRM_CLOSED_STATUSES, type CrmDealStatus, type CrmDealStatusChoice, type CrmPipelineKind } from '../db/schema.js';
 import { isForeignKeyViolation, isUniqueViolation } from '../db/errors.js';
 import { TenantDb, type TenantTx } from '../db/tenant-db.js';
 import type { Actor } from '../tenancy/tenancy.types.js';
@@ -406,6 +407,55 @@ export class CrmService {
       }
       if (!(await this.crm.setRemarks(tx, id, value))) throw new NotFoundException('Deal not found');
       return { remarks: value };
+    });
+  }
+
+  /**
+   * A status chosen by hand (docs/crm-statuses.md): anyone
+   * who can see the deal, if the pipeline's toggle for it is on (the Owner
+   * always). Not while a follow-up is open (Q11). A closed deal can only be
+   * reopened (→ Reopened). Lost and Disqualified need a reason.
+   */
+  async setStatus(
+    actor: Actor,
+    id: string,
+    choice: CrmDealStatusChoice,
+    reasonInput: string | undefined,
+  ): Promise<{ status: CrmDealStatus; statusReason: string | null }> {
+    const reason = reasonInput?.trim() ? reasonInput.trim() : null;
+    return this.tenantDb.run(actor.tenant.id, async (tx) => {
+      const deal = await this.crm.statusContext(tx, id, this.memberId(actor));
+      if (!deal || !deal.member || !this.inScope(actor, deal)) throw new NotFoundException('Deal not found');
+      const closed = CRM_CLOSED_STATUSES.includes(deal.status);
+      if (closed !== (choice === 'reopen')) {
+        throw new BadRequestException(
+          closed ? 'This deal is closed. Reopen it first.' : 'Only a won, lost or disqualified deal can be reopened.',
+        );
+      }
+      const to: CrmDealStatus = choice === 'reopen' ? 'reopened' : choice;
+      if (to === deal.status) throw new BadRequestException('The deal already has this status.');
+      if (to === 'qualified' && deal.kind !== 'company') {
+        throw new BadRequestException({ errorCode: 'status_not_for_kind', message: 'Qualified is for opportunities only.' });
+      }
+      if (deal.hasFollowup) {
+        throw new ConflictException({
+          errorCode: 'followup_open',
+          message: 'This deal has a follow-up. Its status changes once the follow-up is approved or cancelled.',
+        });
+      }
+      if (actor.user.role !== 'owner' && deal.permissions[choice] === false) {
+        throw new ForbiddenException({
+          errorCode: 'status_not_allowed',
+          message: "This pipeline doesn't let you choose this status. Ask the owner.",
+        });
+      }
+      const needsReason = to === 'lost' || to === 'disqualified';
+      if (needsReason && !reason) throw new BadRequestException('Say why.');
+      if (!needsReason && to !== 'reopened' && reason) throw new BadRequestException('This status takes no reason.');
+      if (!(await this.crm.setStatus(tx, id, deal.status, to, reason, actor.user.id))) {
+        throw new ConflictException('The deal changed meanwhile. Reload and try again.');
+      }
+      return { status: to, statusReason: reason };
     });
   }
 

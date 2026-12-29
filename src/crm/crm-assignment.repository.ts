@@ -6,6 +6,7 @@ import {
   crmPipelineUsers,
   users,
   type CrmAssignmentRule,
+  type CrmDealStatusChoice,
 } from '../db/schema.js';
 import type { TenantTx } from '../db/tenant-db.js';
 import { roleHasKey } from '../access/permissions.js';
@@ -31,6 +32,10 @@ export interface AssignmentPerson {
 export interface AssignmentOverview {
   rule: CrmAssignmentRule;
   singleUserId: string | null;
+  /** Deal assign tab › Deal permissions: statuses (and `reopen`) assignees may choose; a missing key is on. */
+  statusPermissions: Partial<Record<CrmDealStatusChoice, boolean>>;
+  /** Deal assign tab › Stale: days without activity before a deal shows Stale; null = off. */
+  staleDays: number | null;
   total: number;
   assigned: number;
   bySource: SourceCounts;
@@ -87,6 +92,8 @@ export class CrmAssignmentRepository {
     const result = await tx.execute<{
       rule: CrmAssignmentRule;
       single_user_id: string | null;
+      status_permissions: Partial<Record<CrmDealStatusChoice, boolean>>;
+      stale_days: number | null;
       total: number;
       assigned: number;
       by_source: SourceCounts;
@@ -101,7 +108,7 @@ export class CrmAssignmentRepository {
       }[];
     }>(sql`
       select p.assignment_rule as rule,
-             p.single_user_id,
+             p.single_user_id, p.status_permissions, p.stale_days,
              (select count(*) from ${crmDeals} d where d.pipeline_id = p.id)::int as total,
              (select count(*) from ${crmDeals} d where d.pipeline_id = p.id and d.owner_id is not null)::int as assigned,
              (select coalesce(json_object_agg(s.source, s.n), '{}'::json) from (
@@ -132,6 +139,8 @@ export class CrmAssignmentRepository {
     return {
       rule: row.rule,
       singleUserId: row.single_user_id,
+      statusPermissions: row.status_permissions,
+      staleDays: row.stale_days,
       total: row.total,
       assigned: row.assigned,
       bySource: row.by_source,
@@ -151,6 +160,22 @@ export class CrmAssignmentRepository {
    * Sets the rule for new deals. The single-user target is kept only for
    * `single_user`; switching to round robin restarts its cursor.
    */
+  /** Deal permissions and Stale days (docs/crm-statuses.md §4, Q17). */
+  async setStatusSettings(
+    tx: TenantTx,
+    pipelineId: string,
+    statusPermissions: Partial<Record<CrmDealStatusChoice, boolean>>,
+    staleDays: number | null,
+  ): Promise<void> {
+    await tx.execute(sql`
+      update ${crmPipelines}
+         set status_permissions = ${JSON.stringify(statusPermissions)}::jsonb,
+             stale_days = ${staleDays},
+             updated_at = now()
+       where id = ${pipelineId}
+    `);
+  }
+
   async setRule(
     tx: TenantTx,
     pipelineId: string,

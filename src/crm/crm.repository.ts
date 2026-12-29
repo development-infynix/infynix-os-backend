@@ -27,6 +27,8 @@ import {
   users,
   type CrmAssignmentRule,
   type CrmDealLogAction,
+  type CrmDealStatus,
+  type CrmDealStatusChoice,
   type CrmPipelineKind,
 } from '../db/schema.js';
 
@@ -95,6 +97,10 @@ export interface CrmPipelineSummary {
   kind: CrmPipelineKind;
   position: number;
   stages: { id: string; name: string; position: number }[];
+  /** Statuses (and `reopen`) a deal's assignee may choose by hand; a missing key is on (crm-statuses.md §4). */
+  statusPermissions: Partial<Record<CrmDealStatusChoice, boolean>>;
+  /** Stale after this many days without activity; null = off (Q17). */
+  staleDays: number | null;
 }
 
 /** What the deal drawer shows beyond the card: remarks and where it was copied from. */
@@ -149,6 +155,16 @@ export interface CrmDealCard {
   followup: CrmDealCardFollowup | null;
   /** Under the pipeline's payment rule (docs/payments-module.md §4); null with no rule. */
   paymentStatus: CrmPaymentStatus | null;
+  /**
+   * The stored status (crm-statuses.md). While `followup` is
+   * set, the card shows the follow-up's state instead, and the status can't
+   * be changed by hand.
+   */
+  status: CrmDealStatus;
+  /** Why it was lost, disqualified or reopened. */
+  statusReason: string | null;
+  /** No activity for the pipeline's Stale days (never for closed deals); worked out when read. */
+  stale: boolean;
 }
 
 export type CrmPaymentStatus = 'paid' | 'pending' | 'due';
@@ -214,6 +230,21 @@ export const paymentStatusSql = (dealAlias: string) => {
    where r.pipeline_id = ${d}.pipeline_id and r.status = 'active')`;
 };
 
+/**
+ * SQL: whether the deal (alias `dealAlias`) is Stale: its pipeline has Stale
+ * days, it isn't closed, and its last history entry (or its creation) is older
+ * than that. Worked out when read (crm-statuses.md §1).
+ */
+export const staleSql = (dealAlias: string) => {
+  const d = sql.raw(dealAlias);
+  return sql`coalesce((
+  select ${d}.status not in ('won', 'lost', 'disqualified')
+         and coalesce((select max(l.created_at) from crm_deal_logs l where l.deal_id = ${d}.id), ${d}.created_at)
+             < now() - make_interval(days => sp.stale_days)
+    from crm_pipelines sp
+   where sp.id = ${d}.pipeline_id and sp.stale_days is not null), false)`;
+};
+
 /** How many days ahead a cycle counts as Pending (docs/payments-module.md §4). */
 export const PAYMENT_PENDING_DAYS = 7;
 
@@ -273,6 +304,9 @@ const dealCardColumns = {
   assignmentSource: crmDeals.assignmentSource,
   followup: sql<CrmDealCardFollowup | null>`${activeFollowupJson(sql`${crmDeals.id}`)}`,
   paymentStatus: sql<CrmPaymentStatus | null>`${paymentStatusSql('crm_deals')}`,
+  status: crmDeals.status,
+  statusReason: crmDeals.statusReason,
+  stale: sql<boolean>`${staleSql('crm_deals')}`,
 };
 
 /** No query filters by tenant: RLS in TenantDb does that. */
@@ -298,6 +332,7 @@ export class CrmRepository {
           )`;
     const result = await tx.execute<CrmPipelineSummary>(sql`
       select p.id, p.name, p.kind, p.position,
+             p.status_permissions as "statusPermissions", p.stale_days as "staleDays",
              coalesce(
                (select json_agg(
                          json_build_object('id', s.id, 'name', s.name, 'position', s.position)
@@ -859,6 +894,9 @@ export class CrmRepository {
       assignment_source: CrmAssignmentRule | null;
       followup: CrmDealCardFollowup | null;
       payment_status: CrmPaymentStatus | null;
+      status: CrmDealStatus;
+      status_reason: string | null;
+      stale: boolean;
     }>(sql`
       select s.id as stage_id, s.tenant_id as stage_tenant_id, s.name as stage_name,
              s.position as stage_position,
@@ -868,6 +906,7 @@ export class CrmRepository {
              c.id, c.kind, c.client_id, c.company_id, c.position, c.name, c.email, c.phone,
              c.website, c.contact_name, c.custom_details,
              c.owner_id, c.owner_name, c.assignment_source, c.followup, c.payment_status,
+             c.status, c.status_reason, c.stale,
              ${iso(sql`c.created_at`)} as added_at
       from ${crmPipelineStages} s
       cross join lateral (
@@ -880,7 +919,8 @@ export class CrmRepository {
                coalesce(cl.custom_details, co.custom_details) as custom_details,
                d.owner_id, ow.full_name as owner_name, d.assignment_source,
                ${activeFollowupJson(sql`d.id`)} as followup,
-               ${paymentStatusSql('d')} as payment_status
+               ${paymentStatusSql('d')} as payment_status,
+               d.status, d.status_reason, ${staleSql('d')} as stale
         from ${crmDeals} d
         left join ${clients} cl on cl.id = d.client_id and cl.tenant_id = d.tenant_id
         left join ${companies} co on co.id = d.company_id and co.tenant_id = d.tenant_id
@@ -935,6 +975,9 @@ export class CrmRepository {
         assignmentSource: row.assignment_source,
         followup: row.followup,
         paymentStatus: row.payment_status,
+        status: row.status,
+        statusReason: row.status_reason,
+        stale: row.stale,
       });
     }
     return { stages, columns, totals };
@@ -994,6 +1037,68 @@ export class CrmRepository {
           ? { dealId: row.source_id, pipelineId: row.source_pipeline_id, pipelineName: row.source_pipeline_name ?? '' }
           : null,
     };
+  }
+
+  /**
+   * What changing a deal's status needs, in one query: the deal, its
+   * pipeline's toggles, whether a follow-up is open, and whether `memberId`
+   * is on the pipeline (true for the Owner, `null`).
+   */
+  async statusContext(
+    tx: TenantTx,
+    dealId: string,
+    memberId: string | null,
+  ): Promise<{
+    pipelineId: string;
+    ownerId: string | null;
+    kind: CrmPipelineKind;
+    status: CrmDealStatus;
+    permissions: Partial<Record<CrmDealStatusChoice, boolean>>;
+    hasFollowup: boolean;
+    member: boolean;
+  } | null> {
+    const result = await tx.execute<{
+      pipelineId: string;
+      ownerId: string | null;
+      kind: CrmPipelineKind;
+      status: CrmDealStatus;
+      permissions: Partial<Record<CrmDealStatusChoice, boolean>>;
+      hasFollowup: boolean;
+      member: boolean;
+    }>(sql`
+      select d.pipeline_id as "pipelineId", d.owner_id as "ownerId", d.kind, d.status,
+             p.status_permissions as permissions,
+             ${activeFollowupDue(sql`d.id`)} is not null as "hasFollowup",
+             ${memberId === null ? sql`true` : sql`exists (select 1 from ${crmPipelineUsers} u where u.pipeline_id = d.pipeline_id and u.user_id = ${memberId})`} as member
+        from ${crmDeals} d
+        join ${crmPipelines} p on p.id = d.pipeline_id
+       where d.id = ${dealId}
+    `);
+    return result.rows[0] ?? null;
+  }
+
+  /**
+   * Saves a status chosen by hand, stamping who and when (the history
+   * trigger logs it). Only while it's still `from` and no follow-up is open:
+   * false otherwise (it changed meanwhile).
+   */
+  async setStatus(
+    tx: TenantTx,
+    dealId: string,
+    from: CrmDealStatus,
+    to: CrmDealStatus,
+    reason: string | null,
+    actorId: string,
+  ): Promise<boolean> {
+    const result = await tx.execute<{ id: string }>(sql`
+      update ${crmDeals}
+         set status = ${to}, status_reason = ${reason}, status_changed_at = now(),
+             status_changed_by = ${actorId}, updated_at = now()
+       where id = ${dealId} and status = ${from}
+         and ${activeFollowupDue(sql`${crmDeals}.id`)} is null
+      returning id
+    `);
+    return result.rows.length > 0;
   }
 
   /** Saves remarks; the history trigger keeps the text it replaces. False when the deal is gone. */

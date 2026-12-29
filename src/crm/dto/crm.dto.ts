@@ -17,7 +17,7 @@ import {
   Min,
   ValidateIf,
 } from 'class-validator';
-import { CRM_PIPELINE_KINDS, type CrmPipelineKind } from '../../db/schema.js';
+import { CRM_PIPELINE_KINDS, CRM_STATUS_CHOICES, type CrmDealStatusChoice, type CrmPipelineKind } from '../../db/schema.js';
 
 const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
@@ -268,6 +268,21 @@ export class UpdateDealRemarksDto {
   @IsString()
   @MaxLength(2000, { message: 'Remarks can be at most 2000 characters.' })
   remarks!: string | null;
+}
+
+/**
+ * PATCH deals/:id/status: a status chosen by hand, or `reopen` for a closed
+ * deal (docs/crm-statuses.md). A reason is required for
+ * lost and disqualified, optional for reopen, and refused otherwise.
+ */
+export class UpdateDealStatusDto {
+  @IsIn(CRM_STATUS_CHOICES)
+  status!: CrmDealStatusChoice;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500, { message: 'The reason can be at most 500 characters.' })
+  reason?: string;
 }
 
 /** ?cursor=: where the next page of a deal's history starts (the previous page's nextCursor). */

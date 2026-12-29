@@ -1,0 +1,436 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "44f2f122-13de-450f-b457-3dd35f788c45",
+  "prevIds": [
+    "c25cc88c-005c-4818-9c2a-18947a264a62"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "calendar_events",
+        "outcome"
+      ],
+      "writes": [
+        "s|col|public.calendar_events.outcome",
+        "n|col|public.calendar_events.outcome",
+        "e|col|public.calendar_events.outcome"
+      ],
+      "reads": [
+        "n|tbl|public.calendar_events",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "crm_deals",
+        "status"
+      ],
+      "writes": [
+        "s|col|public.crm_deals.status",
+        "n|col|public.crm_deals.status",
+        "e|col|public.crm_deals.status"
+      ],
+      "reads": [
+        "n|tbl|public.crm_deals",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "crm_deals",
+        "status_reason"
+      ],
+      "writes": [
+        "s|col|public.crm_deals.status_reason",
+        "n|col|public.crm_deals.status_reason",
+        "e|col|public.crm_deals.status_reason"
+      ],
+      "reads": [
+        "n|tbl|public.crm_deals",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "crm_deals",
+        "status_changed_at"
+      ],
+      "writes": [
+        "s|col|public.crm_deals.status_changed_at",
+        "n|col|public.crm_deals.status_changed_at",
+        "e|col|public.crm_deals.status_changed_at"
+      ],
+      "reads": [
+        "n|tbl|public.crm_deals",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "crm_deals",
+        "status_changed_by"
+      ],
+      "writes": [
+        "s|col|public.crm_deals.status_changed_by",
+        "n|col|public.crm_deals.status_changed_by",
+        "e|col|public.crm_deals.status_changed_by"
+      ],
+      "reads": [
+        "n|tbl|public.crm_deals",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "crm_pipelines",
+        "status_permissions"
+      ],
+      "writes": [
+        "s|col|public.crm_pipelines.status_permissions",
+        "n|col|public.crm_pipelines.status_permissions",
+        "e|col|public.crm_pipelines.status_permissions"
+      ],
+      "reads": [
+        "n|tbl|public.crm_pipelines",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "crm_pipelines",
+        "stale_days"
+      ],
+      "writes": [
+        "s|col|public.crm_pipelines.stale_days",
+        "n|col|public.crm_pipelines.stale_days",
+        "e|col|public.crm_pipelines.stale_days"
+      ],
+      "reads": [
+        "n|tbl|public.crm_pipelines",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "crm_deals"
+      ],
+      "writes": [
+        "s|fk|public.crm_deals.crm_deals_status_changed_by_users_id_fkey",
+        "n|fk|public.crm_deals.crm_deals_status_changed_by_users_id_fkey",
+        "e|fk|public.crm_deals.crm_deals_status_changed_by_users_id_fkey",
+        "n|con|public.crm_deals.crm_deals_status_changed_by_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.crm_deals",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.crm_deals.status_changed_by",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "calendar_events"
+      ],
+      "writes": [
+        "s|ck|public.calendar_events.calendar_events_outcome",
+        "n|ck|public.calendar_events.calendar_events_outcome",
+        "e|ck|public.calendar_events.calendar_events_outcome",
+        "n|con|public.calendar_events.calendar_events_outcome"
+      ],
+      "reads": [
+        "n|tbl|public.calendar_events",
+        "n|sch|public",
+        "n|col|public.calendar_events.outcome",
+        "n|col|public.calendar_events.type"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "crm_deals"
+      ],
+      "writes": [
+        "s|ck|public.crm_deals.crm_deals_status",
+        "n|ck|public.crm_deals.crm_deals_status",
+        "e|ck|public.crm_deals.crm_deals_status",
+        "n|con|public.crm_deals.crm_deals_status"
+      ],
+      "reads": [
+        "n|tbl|public.crm_deals",
+        "n|sch|public",
+        "n|col|public.crm_deals.status"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "crm_deals"
+      ],
+      "writes": [
+        "s|ck|public.crm_deals.crm_deals_status_reason_length",
+        "n|ck|public.crm_deals.crm_deals_status_reason_length",
+        "e|ck|public.crm_deals.crm_deals_status_reason_length",
+        "n|con|public.crm_deals.crm_deals_status_reason_length"
+      ],
+      "reads": [
+        "n|tbl|public.crm_deals",
+        "n|sch|public",
+        "n|col|public.crm_deals.status_reason"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "crm_pipelines"
+      ],
+      "writes": [
+        "s|ck|public.crm_pipelines.crm_pipelines_stale_days",
+        "n|ck|public.crm_pipelines.crm_pipelines_stale_days",
+        "e|ck|public.crm_pipelines.crm_pipelines_stale_days",
+        "n|con|public.crm_pipelines.crm_pipelines_stale_days"
+      ],
+      "reads": [
+        "n|tbl|public.crm_pipelines",
+        "n|sch|public",
+        "n|col|public.crm_pipelines.stale_days"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "crm_deal_logs"
+      ],
+      "writes": [
+        "s|ck|public.crm_deal_logs.crm_deal_logs_action"
+      ],
+      "reads": [
+        "n|tbl|public.crm_deal_logs",
+        "n|sch|public",
+        "n|col|public.crm_deal_logs.action",
+        "e|col|public.crm_deal_logs.action"
+      ],
+      "sqlHash": "838fbdf4ab8e7788"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendar_events",
+        "name": "outcome",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "crm_deals",
+        "name": "status",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'new'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "crm_deals",
+        "name": "status_reason",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "crm_deals",
+        "name": "status_changed_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "crm_deals",
+        "name": "status_changed_by",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "crm_pipelines",
+        "name": "status_permissions",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'{}'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "crm_pipelines",
+        "name": "stale_days",
+        "type": "smallint",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "crm_deals",
+        "name": "crm_deals_status_changed_by_users_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "status_changed_by"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendar_events",
+        "name": "calendar_events_outcome",
+        "value": "\"outcome\" IS NULL OR (\"type\" = 'followup' AND \"outcome\" = 'no_answer')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "crm_deals",
+        "name": "crm_deals_status",
+        "value": "\"status\" in ('new', 'active', 'no_answer', 'on_hold', 'qualified', 'won', 'lost', 'disqualified', 'reopened')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "crm_deals",
+        "name": "crm_deals_status_reason_length",
+        "value": "char_length(\"status_reason\") <= 500",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "crm_pipelines",
+        "name": "crm_pipelines_stale_days",
+        "value": "\"stale_days\" is null or \"stale_days\" between 1 and 365",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"crm_deal_logs\",\"crm_deal_logs_action\"]",
+      "set": {
+        "value": "action IN ('created', 'stage_changed', 'moved', 'added_to_pipeline', 'copied_from', 'owner_changed', 'remarks_updated', 'client_edited', 'company_edited', 'followup_scheduled', 'followup_rescheduled', 'followup_edited', 'followup_reassigned', 'followup_completed', 'followup_failed', 'followup_failed_reason', 'followup_cancelled', 'followup_reopened', 'followup_deleted', 'followup_moved_away', 'followup_moved_here', 'followup_cancel_requested', 'followup_cancel_declined', 'followup_cancel_withdrawn', 'followup_approved', 'payment_recorded', 'payment_voided', 'status_changed')"
+      }
+    }
+  ]
+}

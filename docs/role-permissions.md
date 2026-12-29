@@ -76,7 +76,7 @@ Grouped as the role card shows it. Keys are stable; labels can change.
 | `clients.delete` | action | Delete/edit clients and imports | `PATCH /clients/:id` (the client drawer's Edit), `DELETE /clients/:id`, `DELETE /clients` (with `clients.select`), import deletes, and renaming an import (`PATCH /client-imports/:id`, with `clients.import`). Without it the client drawer has no footer. Labelled from migration `20261222113716_clients_edit_label`. |
 | `calendar`, `reports`, … | menu | (today's menus) | unchanged: the menu is the whole permission until those modules get actions |
 
-`crm.pipelines`, `crm.stages`, `crm.assign` and `crm.transfer` are the cards on the Actions tab, so they need `crm.actions` as well as `crm` (R6). `crm.delete` lives on the board and needs only `crm`.
+`crm.pipelines`, `crm.stages`, `crm.assign` and `crm.transfer` are the cards on the Actions tab, so they need `crm.actions` as well as `crm` (R6). `crm.delete` lives on the board and needs only `crm`. It's the only switch for deleting deals; there's no per-pipeline toggle (crm-statuses.md §4).
 
 This closes gap A from the 22 Dec review: Staff without `crm.assign` no longer get the pipeline-wide counts, because `GET /pipelines/:id/assignment` needs `crm.assign`.
 

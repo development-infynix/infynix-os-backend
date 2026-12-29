@@ -81,6 +81,9 @@ const card = (overrides: Partial<CrmDealCard> = {}): CrmDealCard => ({
   contactName: null,
   followup: null,
   paymentStatus: null,
+  status: 'new' as const,
+  statusReason: null,
+  stale: false,
   position: 0,
   name: 'Acme',
   email: 'a@b.co',
@@ -119,6 +122,8 @@ const summary = () => ({
   kind: 'client' as const,
   position: 0,
   stages: [{ id: 's1', name: 'Lead In', position: 0 }],
+  statusPermissions: {},
+  staleDays: null,
 });
 
 describe('CrmService', () => {
@@ -278,6 +283,8 @@ describe('CrmService', () => {
         kind: 'client',
         position: 0,
         stages: [{ id: 's1', name: 'Lead In', position: 0 }],
+        statusPermissions: {},
+        staleDays: null,
       },
     ]);
   });

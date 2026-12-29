@@ -9,6 +9,7 @@ import {
   AssignmentRuleDto,
   DealOwnerDto,
   DistributeDto,
+  StatusSettingsDto,
   TransferDto,
   UnassignDto,
 } from './dto/crm-assignment.dto.js';
@@ -26,6 +27,17 @@ export class CrmAssignmentController {
   @Can(CrmPolicy, 'assign')
   overview(@CurrentActor() actor: Actor, @Param('id', ParseUUIDPipe) id: string) {
     return this.assignment.overview(actor, id);
+  }
+
+  /** Deal assign tab: the status toggles for assignees, and Stale days. */
+  @Put('pipelines/:id/status-settings')
+  @Can(CrmPolicy, 'assign')
+  setStatusSettings(
+    @CurrentActor() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: StatusSettingsDto,
+  ) {
+    return this.assignment.setStatusSettings(actor, id, dto);
   }
 
   @Put('pipelines/:id/assignment-rule')

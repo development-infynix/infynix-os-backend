@@ -22,6 +22,10 @@ export const FOLLOWUP_ACTIONS = [
   'reschedule',
   'reopen',
   'approve',
+  // Q12: the assignee reports No answer (it goes for approval like complete);
+  // the creator or Owner approves it (the deal shows No answer) or cancels it.
+  'no_answer',
+  'cancel_no_answer',
 ] as const;
 export type FollowupAction = (typeof FOLLOWUP_ACTIONS)[number];
 export type FollowupField = 'completionRemarks' | 'failedReason' | 'cancelReason' | 'dueAt' | 'reopenReason';
@@ -52,6 +56,8 @@ interface Rule {
   field: FollowupField | null;
   /** An input it may also take. */
   optional?: FollowupField;
+  /** Only on rows like this (e.g. a No answer waiting for approval). */
+  when?: (row: CalendarEventView) => boolean;
 }
 
 /** Still open: being worked on, failed but fixable, or waiting on a cancel request. */
@@ -79,6 +85,18 @@ const RULES: readonly Rule[] = [
   // The creator or Owner approves a completed follow-up: it ends and goes to the deal's History (final).
   // Not the assignee who completed it (see SELF_APPROVAL), unless they're the Owner.
   { action: 'approve', from: ['completed'], to: 'approved', who: ['C', 'O'], field: null },
+  // Q12: no one picked up. Remarks are optional; it waits for approval like a completed one.
+  { action: 'no_answer', from: ['follow_up', 'failed'], to: 'completed', who: ['A'], field: null, optional: 'completionRemarks' },
+  // The creator or Owner may cancel a No answer instead of approving it, with an optional reason.
+  {
+    action: 'cancel_no_answer',
+    from: ['completed'],
+    to: 'cancelled',
+    who: ['C', 'O'],
+    field: null,
+    optional: 'cancelReason',
+    when: (row) => row.outcome === 'no_answer',
+  },
 ];
 
 /** F4: a follow-up whose time has passed is failed, whether or not that's been saved yet. */
@@ -108,7 +126,7 @@ function rolesOn(row: CalendarEventView, viewer: Viewer): Set<Who> {
 const selfApproval = (row: CalendarEventView, viewer: Viewer) => row.assigneeId === viewer.id && viewer.role !== 'owner';
 
 /** Steps the assignee may only take once the follow-up's day has come. */
-const ON_THE_DAY: readonly FollowupAction[] = ['complete', 'fail'];
+const ON_THE_DAY: readonly FollowupAction[] = ['complete', 'fail', 'no_answer'];
 
 /** Whether the follow-up's day (company timezone) has started. */
 export const dayHasCome = (row: Pick<CalendarEventView, 'dueDayStart' | 'endsAt'>, now = Date.now()) =>
@@ -123,6 +141,7 @@ export function allowedFollowupActions(row: CalendarEventView, viewer: Viewer, n
   return RULES.filter(
     (rule) =>
       rule.from.includes(status) &&
+      (!rule.when || rule.when(row)) &&
       rule.who.some((who) => roles.has(who)) &&
       // An assignee who also created it (or the Owner) just cancels; no one to ask.
       !(manages && (rule.action === 'request_cancel' || rule.action === 'withdraw_cancel')) &&
@@ -207,6 +226,14 @@ export function applyFollowupStep(
   switch (rule.action) {
     case 'complete':
       patch.completion_remarks = value;
+      if (row.outcome) patch.outcome = null;
+      break;
+    case 'no_answer':
+      patch.completion_remarks = trimmed(input.completionRemarks);
+      patch.outcome = 'no_answer';
+      break;
+    case 'cancel_no_answer':
+      patch.cancel_reason = trimmed(input.cancelReason);
       break;
     case 'fail':
     case 'failed_reason':
@@ -235,6 +262,7 @@ export function applyFollowupStep(
       patch.failed_reason = null;
       patch.completion_remarks = null;
       patch.cancel_reason = null;
+      if (row.outcome) patch.outcome = null;
       break;
   }
   return {
@@ -243,15 +271,19 @@ export function applyFollowupStep(
       action: rule.action,
       fromStatus: status,
       toStatus: to,
-      reason:
-        rule.action === 'reopen'
-          ? trimmed(input.reopenReason)
-          : rule.field === 'dueAt'
-            ? null
-            : (value ?? row.cancelReason ?? null),
+      reason: stepReason(rule, input, value, row),
       meta: rule.field === 'dueAt' ? { dueAt: (patch.ends_at as Date).toISOString() } : {},
     },
   };
+}
+
+/** What a step's log line quotes: its reason or remarks, if any. */
+function stepReason(rule: Rule, input: FollowupStepInput, value: string | null, row: CalendarEventView): string | null {
+  if (rule.action === 'reopen') return trimmed(input.reopenReason);
+  if (rule.action === 'no_answer') return trimmed(input.completionRemarks);
+  if (rule.action === 'cancel_no_answer') return trimmed(input.cancelReason);
+  if (rule.field === 'dueAt') return null;
+  return value ?? row.cancelReason ?? null;
 }
 
 /**

@@ -28,6 +28,7 @@ import {
   ReorderStagesDto,
   StageDealsQuery,
   UpdateDealRemarksDto,
+  UpdateDealStatusDto,
   UpdatePipelineDto,
   UpdateStageDto,
 } from './dto/crm.dto.js';
@@ -209,6 +210,17 @@ export class CrmController {
     @Body() dto: UpdateDealRemarksDto,
   ) {
     return this.crm.updateRemarks(actor, id, dto.remarks);
+  }
+
+  /** A status chosen by hand, or reopen (docs/crm-statuses.md). */
+  @Patch('deals/:id/status')
+  @Can(CrmPolicy, 'use')
+  updateStatus(
+    @CurrentActor() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateDealStatusDto,
+  ) {
+    return this.crm.setStatus(actor, id, dto.status, dto.reason);
   }
 
   @Patch('deals/:id')

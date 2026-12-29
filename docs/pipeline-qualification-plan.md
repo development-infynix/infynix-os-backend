@@ -5,7 +5,7 @@ and **retargets**, for every pipeline type: Sales, Clients and Opportunities.
 It also covers the **Qualification actions** card in Pipeline › Actions (today
 a placeholder in `frontend/src/crm/components/CrmActions.tsx`).
 
-- **Status:** plan only. Statuses redesigned and all questions answered 29 Dec 2026 (§2–§3, §12): a status is its own field on the deal, not its stage's type. Retargets deferred. Nothing built.
+- **Status:** deal statuses are built and documented in [crm-statuses.md](crm-statuses.md) (29 Dec 2026). Rating (§4), stage rules (§6) and the Qualification actions drawer are still only planned. Retargets are deferred.
 - **Replaces:** [pipeline-todo.md](pipeline-todo.md) §2. Once built, the as-built version
   becomes a new Part in [pipeline-module.md](pipeline-module.md), and this file is removed.
 - **Related:** pipeline-module.md Part 1 (stages, board), Part 2 (assignment),
@@ -56,61 +56,8 @@ partly chosen by hand (won, lost, disqualified…), shown on the card.
 
 ## 3. Deal status
 
-### Values
-
-Every label fits the card's bottom-left spot, beside its dot or icon. Colours
-follow DESIGN.md: green when fine or done, red when something is wrong or
-closed out, neutral otherwise; no amber.
-
-| Value | Card label | Set by | Look | Where |
-|---|---|---|---|---|
-| `new` | New | app: the deal is created (by hand, from Clients/Companies, or an import) | neutral dot | all |
-| `active` | Active | app: first remarks or first stage move while New; follow-up approved, cancelled or deleted. Also by hand. | green dot | all |
-| `followup` | Follow-up | app: a follow-up is scheduled | green pulsing dot | all |
-| `missed` | Missed | app: the follow-up failed | red dot | all |
-| `to_approve` | To approve | app: the assignee completed the follow-up, or answered No answer | neutral dot | all |
-| `no_answer` | No answer | app: the creator approved a No answer outcome (Q12) | neutral dot | all |
-| `on_hold` | On hold | hand ("call me after Diwali") | neutral dot | all |
-| `qualified` | Qualified | hand | green dot | Opportunities pipelines |
-| `won` | Won | hand (Q13) | green tick | all |
-| `lost` | Lost | hand, with a reason | red ✕ | all |
-| `disqualified` | Disqualified | hand, with a reason (Q3) | red ⊘ | all |
-| `reopened` | Reopened | app: a closed deal was reopened (Q7) | neutral ↺ | all |
-| `retarget` | Retarget | app: the deal is sent to Retargets (later, §7) | neutral ↻ | all |
-
-**Stale** (no activity for N days, N set per pipeline, Q17) is **not
-stored**: worked out when read from the deal's last history entry, like the
-payment status, and shown as an extra mark. It never replaces the status.
-Closed deals are never stale.
-
-Won, lost and disqualified are **closed**. The rest are open. **Churned** (a won client who stopped, Clients pipelines) is left out for now (29 Dec 2026).
-
-### Rules
-
-- **The app only moves open deals** that aren't On hold by hand, except that scheduling a follow-up on an On hold deal makes it Follow-up. It never moves a closed deal.
-- **Follow-up lock (Q11):** while a follow-up is open, the hand picker is disabled; the status follows the follow-up (Follow-up → Missed / To approve → Active or No answer).
-- **Closed deals** can't get new follow-ups. To work one again, reopen it (Q7); retargeting comes later (§7).
-- **Reasons:** free text (Q15). Lost and Disqualified need one; a reopen takes an optional one.
-- **Reopen:** a closed deal becomes **Reopened**; from there the usual rules apply (a follow-up makes it Follow-up, the picker can set Active and so on).
-- **By kind:** the allowed values are checked by the server against the deal's kind and pipeline type (`qualified` on company deals in Opportunities pipelines).
-- **Payments** stay their own mark (payments-module.md); nothing in payments sets the status.
-
-### Data
-
-- `crm_deals.status`: text, not null, default `'new'`, with a check on the values.
-- `crm_deals.status_reason`, `status_changed_at`, `status_changed_by`.
-- `crm_pipelines.status_permissions`: jsonb, the statuses (and `reopen`) a deal's assignee may choose by hand (Q14); all on by default.
-- `crm_pipelines.stale_days`: smallint, null = Stale off; set in the Deal assign tab (Q17).
-- **Backfill:** deals with remarks or any stage move become `active`, others `new`; deals with an open follow-up take its state. Stages named Won/Lost don't set a status (they are just names); the owner can bulk-set later.
-- The follow-up triggers set the status in the same statement as the follow-up change, so there is no extra round trip.
-
-### Card and drawer
-
-- **Card:** the status takes the bottom-left spot (it replaces today's follow-up mark, since follow-up states are statuses now). With a payment rule, the status and the ₹ mark take turns there every 3 seconds, as today; Stale joins the turn when it applies. The full wording and reason are in the tooltip.
-- **Disqualified overlay (Q18):** a Disqualified card stays in its column under a muted overlay. Clicking the card does nothing; the overlay's **Disqualified ▾** button opens a menu with **Reopen** (asks for an optional reason). Without the Reopen toggle, the menu explains that the owner can reopen it. It can't be dragged. Won and Lost cards look normal apart from their status mark, and **can still be dragged** between stages without reopening (the status stays).
-- **Deal drawer:** a **Status** row with a picker, like the Owner field: the statuses this person may choose (Q14), disabled with a note while a follow-up is open. Lost and Disqualified ask for a reason. For a closed deal the picker offers **Reopen**.
-- **Assign deals drawer, Deal assign tab**, below Methods: a **Stale** card (off, or after N days) and the **Deal permissions** card (a toggle per hand-chosen status, and Reopen).
-- **Board filter:** a Status section (later: facets for payment, follow-up, origin).
+Built 29 Dec 2026. The values, rules, data, API and UI are in
+[crm-statuses.md](crm-statuses.md).
 
 ## 4. Rating
 

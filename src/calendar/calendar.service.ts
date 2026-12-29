@@ -233,7 +233,7 @@ const trimmedOrNull = (value: string | undefined) => {
 
 const FOLLOWUP_BUSY = 'This deal already has a follow-up. Finish it (approved or cancelled) before scheduling another.';
 
-/** Runs a write, turning a clash on the one-active-follow-up index (a race) into the same 409. */
+/** Runs a write, turning a clash on the one-active-follow-up index (a race), or a closed deal, into a 409. */
 async function oneActiveFollowup<T>(write: () => Promise<T>): Promise<T> {
   try {
     return await write();
@@ -242,6 +242,13 @@ async function oneActiveFollowup<T>(write: () => Promise<T>): Promise<T> {
     const pg = e.cause ?? e;
     if (pg.code === '23505' && pg.constraint === 'calendar_events_one_active_followup') {
       throw new ConflictException({ errorCode: 'followup_active', message: FOLLOWUP_BUSY });
+    }
+    // A won, lost or disqualified deal takes no follow-up (docs/crm-statuses.md).
+    if (pg.code === '23514' && pg.constraint === 'calendar_followup_open_deal') {
+      throw new ConflictException({
+        errorCode: 'deal_closed',
+        message: 'This deal is closed. Reopen it before scheduling a follow-up.',
+      });
     }
     throw error;
   }

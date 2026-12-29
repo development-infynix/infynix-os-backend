@@ -469,6 +469,28 @@ export const CRM_PIPELINE_KINDS = ['client', 'company'] as const;
 export type CrmPipelineKind = (typeof CRM_PIPELINE_KINDS)[number];
 
 /**
+ * Stored deal statuses (docs/crm-statuses.md). The card also
+ * shows follow-up states (follow-up, missed, to approve) worked out when read.
+ */
+export const CRM_DEAL_STATUSES = [
+  'new',
+  'active',
+  'no_answer',
+  'on_hold',
+  'qualified',
+  'won',
+  'lost',
+  'disqualified',
+  'reopened',
+] as const;
+export type CrmDealStatus = (typeof CRM_DEAL_STATUSES)[number];
+/** Closed: won, lost, disqualified. Reopening takes one back to Reopened. */
+export const CRM_CLOSED_STATUSES: readonly CrmDealStatus[] = ['won', 'lost', 'disqualified'];
+/** What an assignee may be allowed to choose by hand, and `reopen` (pipeline toggles, Q14). */
+export const CRM_STATUS_CHOICES = ['active', 'on_hold', 'qualified', 'won', 'lost', 'disqualified', 'reopen'] as const;
+export type CrmDealStatusChoice = (typeof CRM_STATUS_CHOICES)[number];
+
+/**
  * A pipeline owns an ordered list of stages and the deals inside it. Every
  * company has at least one; `list()` creates a default "Sales" pipeline the
  * first time the CRM is opened.
@@ -494,6 +516,14 @@ export const crmPipelines = pgTable.withRLS(
     singleUserId: uuid('single_user_id'),
     /** Where round robin carries on: shared by the rule and the Share tool. */
     roundRobinCursor: integer('round_robin_cursor').notNull().default(0),
+    /**
+     * Which statuses (and `reopen`) a deal's assignee may choose by hand
+     * (docs/crm-statuses.md §4): `{ "won": false }` turns one
+     * off; a missing key is on. The Owner can always choose any.
+     */
+    statusPermissions: jsonb('status_permissions').$type<Partial<Record<CrmDealStatusChoice, boolean>>>().notNull().default({}),
+    /** A deal with no activity for this many days shows as Stale (Q17); null = off. */
+    staleDays: smallint('stale_days'),
     /** Who created it (null for the seeded default and pipelines made before this was recorded). */
     createdBy: uuid('created_by').references((): AnyPgColumn => users.id, {
       onDelete: 'set null',
@@ -515,6 +545,7 @@ export const crmPipelines = pgTable.withRLS(
       'crm_pipelines_round_robin_cursor_nonnegative',
       sql`${t.roundRobinCursor} >= 0`,
     ),
+    check('crm_pipelines_stale_days', sql`${t.staleDays} is null or ${t.staleDays} between 1 and 365`),
     // The single-user target must be on the access list. The migration writes
     // ON DELETE SET NULL ("single_user_id"): only that column, not tenant/pipeline.
     foreignKey({
@@ -636,6 +667,19 @@ export const crmDeals = pgTable.withRLS(
      * A payment rule anchored on the deal counts from here (docs/payments-module.md P2).
      */
     pipelineJoinedAt: timestamptz('pipeline_joined_at').notNull().defaultNow(),
+    /**
+     * The deal's status (docs/crm-statuses.md). Stored:
+     * new, active, no_answer, on_hold, qualified, won, lost, disqualified,
+     * reopened. While a follow-up is open the card shows the follow-up's state
+     * instead (worked out when read). New turns Active by trigger on the first
+     * remarks or stage move; follow-up approvals and cancels move it by trigger.
+     */
+    status: text().$type<CrmDealStatus>().notNull().default('new'),
+    /** Why it was lost or disqualified, or reopened (free text). */
+    statusReason: text('status_reason'),
+    /** The last status chosen by hand, and by whom: a change here is logged. */
+    statusChangedAt: timestamptz('status_changed_at'),
+    statusChangedBy: uuid('status_changed_by').references((): AnyPgColumn => users.id, { onDelete: 'set null' }),
     createdAt: timestamptz('created_at').notNull().defaultNow(),
     updatedAt: timestamptz('updated_at')
       .notNull()
@@ -644,6 +688,8 @@ export const crmDeals = pgTable.withRLS(
   },
   (t) => [
     check('crm_deals_remarks_length', sql`char_length(${t.remarks}) <= 2000`),
+    check('crm_deals_status', sql`${t.status} in (${sql.raw(CRM_DEAL_STATUSES.map((v) => `'${v}'`).join(', '))})`),
+    check('crm_deals_status_reason_length', sql`char_length(${t.statusReason}) <= 500`),
     // Target for tenant-safe foreign keys from payments.
     uniqueIndex('crm_deals_tenant_id_id_key').on(t.tenantId, t.id),
     foreignKey({
@@ -759,6 +805,8 @@ export const CRM_DEAL_LOG_ACTIONS = [
   // Payments on the deal (docs/payments-module.md), written by the payments triggers.
   'payment_recorded',
   'payment_voided',
+  // A status chosen by hand (docs/crm-statuses.md), reopen included.
+  'status_changed',
 ] as const;
 export type CrmDealLogAction = (typeof CRM_DEAL_LOG_ACTIONS)[number];
 
@@ -1045,6 +1093,8 @@ export const calendarEvents = pgTable.withRLS(
     failedReason: text('failed_reason'),
     /** Follow-up only: why the Owner reopened it (optional). */
     reopenReason: text('reopen_reason'),
+    /** Follow-up only: `no_answer` when the assignee reported no answer (Q12); null when done normally. */
+    outcome: text().$type<'no_answer'>(),
     /** Optimistic concurrency: an edit names the version it read. */
     version: integer().notNull().default(1),
     createdBy: uuid('created_by'),
@@ -1130,6 +1180,7 @@ export const calendarEvents = pgTable.withRLS(
     ),
     check('calendar_events_failed_reason', sql`${t.type} = 'followup' OR ${t.failedReason} IS NULL`),
     check('calendar_events_reopen_reason', sql`${t.type} = 'followup' OR ${t.reopenReason} IS NULL`),
+    check('calendar_events_outcome', sql`${t.outcome} IS NULL OR (${t.type} = 'followup' AND ${t.outcome} = 'no_answer')`),
     tenantIsolation(t.tenantId),
   ],
 );

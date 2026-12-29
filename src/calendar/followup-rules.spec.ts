@@ -51,13 +51,13 @@ describe('follow-up rules', () => {
 
   it('offers each role its steps (§2)', () => {
     // The assignee asks to cancel; only the creator or the Owner cancels.
-    expect(actions(followup(), assignee)).toEqual(['complete', 'fail', 'request_cancel']);
+    expect(actions(followup(), assignee)).toEqual(['complete', 'fail', 'no_answer', 'request_cancel']);
     // Only the assignee completes: the creator approves their work afterwards.
     expect(actions(followup(), creator)).toEqual(['cancel', 'fail', 'reschedule']);
     expect(actions(followup(), stranger)).toEqual([]);
     const failed = followup({ endsAt: iso(NOW - HOUR) });
     // F13: the assignee can say why, but not move the date.
-    expect(actions(failed, assignee)).toEqual(['complete', 'failed_reason', 'request_cancel']);
+    expect(actions(failed, assignee)).toEqual(['complete', 'failed_reason', 'no_answer', 'request_cancel']);
     expect(actions(failed, creator)).toEqual(['cancel', 'reschedule']);
     expect(actions(followup({ status: 'completed' }), owner)).toEqual(['approve', 'reopen']);
     expect(actions(followup({ status: 'completed' }), creator)).toEqual(['approve']);
@@ -138,5 +138,18 @@ describe('follow-up rules', () => {
     const edit = buildFollowupEdit(followup({ endsAt: iso(NOW - HOUR) }), { dueAt: iso(NOW + HOUR) }, NOW);
     expect(edit.patch.status).toBe('follow_up');
     expect(() => buildFollowupEdit(followup(), { title: 'Call about quote' }, NOW)).toThrow(/Nothing/);
+  });
+
+  it('reports No answer for approval, and lets the creator cancel it (Q12)', () => {
+    const step = applyFollowupStep(followup(), assignee, 'no_answer', {}, NOW);
+    expect(step.patch).toMatchObject({ status: 'completed', outcome: 'no_answer', completion_remarks: null });
+    const waiting = followup({ status: 'completed', outcome: 'no_answer' });
+    expect(actions(waiting, creator)).toEqual(['approve', 'cancel_no_answer']);
+    expect(actions(followup({ status: 'completed' }), creator)).toEqual(['approve']);
+    const cancel = applyFollowupStep(waiting, creator, 'cancel_no_answer', {}, NOW);
+    expect(cancel.patch).toMatchObject({ status: 'cancelled', cancel_reason: null });
+    // Completing normally after a No answer was reopened clears the outcome.
+    const done = applyFollowupStep(followup({ outcome: 'no_answer' }), assignee, 'complete', { completionRemarks: 'Spoke' }, NOW);
+    expect(done.patch).toMatchObject({ status: 'completed', outcome: null });
   });
 });
