@@ -32,7 +32,7 @@ const MAX_AMOUNT = 9_999_999_999.99;
 
 export const RULE_METHODS: readonly PaymentRuleMethod[] = ['any', ...PAYMENT_METHODS];
 
-/** Payment actions: a pipeline's rule (docs/payments-plan.md P1, P2). */
+/** Payment actions: a pipeline's rule (docs/payments-module.md P1, P2). */
 export class SavePaymentRuleDto {
   @Transform(trim)
   @IsString()

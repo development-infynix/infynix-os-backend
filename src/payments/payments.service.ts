@@ -58,13 +58,13 @@ export const addDays = (date: string, days: number): string => {
 };
 
 /**
- * A rule's due dates follow from its type, not a choice (docs/payments-plan.md §5):
+ * A rule's due dates follow from its type, not a choice (docs/payments-module.md §4):
  * recurring is the pipeline's cycle from the start date, the same for every deal;
  * one-time is due the later of the start date and the day the deal joins.
  */
 export const ruleAnchor = (cycleCount: number): PaymentRuleAnchor => (cycleCount > 1 ? 'pipeline' : 'deal_joined');
 
-/** Cycle n is due anchor + (n - 1) × cycle days (docs/payments-plan.md §5). */
+/** Cycle n is due anchor + (n - 1) × cycle days (docs/payments-module.md §4). */
 export const cycleDueDate = (anchor: string, cycleDays: number, cycleNo: number) =>
   addDays(anchor, (cycleNo - 1) * cycleDays);
 

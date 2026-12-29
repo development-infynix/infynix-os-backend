@@ -13,7 +13,7 @@ What's left for the Pipeline (once called CRM). Everything built so far is in **
 
 ## 1. Payment actions: Razorpay
 
-The **Payment actions** card (a pipeline's payment rule), recording payments on deals and the Payments ledger are built: see [payments-plan.md](payments-plan.md). What's left is collecting payments online.
+The **Payment actions** card (a pipeline's payment rule), recording payments on deals and the Payments ledger are built: see [payments-module.md](payments-module.md), whose §10 lists what's left (collecting payments online among it).
 
 **Blocked by:** the Razorpay keys (test and live) haven't been handed over yet.
 

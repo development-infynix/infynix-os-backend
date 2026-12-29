@@ -20,7 +20,7 @@ This file joins six earlier docs (crm-phase1, user-deals-assignment, deal-transf
 
 Port of the CRM from our earlier single-tenant ERP to Infynix OS (multi-tenant): pipelines, stages, the board and deals.
 
-- **Status:** built 23 Nov 2026 (phase 1: core, assignment, transfer). Permissions and the activity log followed in Dec 2026 (Parts 4–5); payments and qualification are in [pipeline-todo.md](pipeline-todo.md).
+- **Status:** built 23 Nov 2026 (phase 1: core, assignment, transfer). Permissions and the activity log followed in Dec 2026 (Parts 4–5); payments are in [payments-module.md](payments-module.md) (built Dec 2026); qualification is in [pipeline-todo.md](pipeline-todo.md).
 - **Reference backend:** https://github.com/explorewings/erp-backend/tree/main/src/crm (schema: `src/schema/crm.ts`)
 - **Reference frontend:** https://github.com/explorewings/erp-frontend/tree/main/src/crm
 - **Related docs:** [clients-module.md](clients-module.md) (clients, imports and the no-duplicates rule), [performance.md](performance.md) (round-trip rules every CRM query follows), [role-permissions.md](role-permissions.md), [calendar-module.md](calendar-module.md)
@@ -156,7 +156,7 @@ See [Part 3: Deal transfer](#part-3-deal-transfer).
 
 #### Phase 2
 
-Permissions ([Part 4](#part-4-permissions)) and the activity log, as deal history ([Part 5](#part-5-deal-history-and-remarks)), were built in Dec 2026. Payment and qualification actions are still to do: [pipeline-todo.md](pipeline-todo.md).
+Permissions ([Part 4](#part-4-permissions)) and the activity log, as deal history ([Part 5](#part-5-deal-history-and-remarks)), were built in Dec 2026. Payment actions were built in Dec 2026: [payments-module.md](payments-module.md). Qualification actions are still to do: [pipeline-todo.md](pipeline-todo.md).
 
 ---
 

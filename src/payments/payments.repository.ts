@@ -11,7 +11,7 @@ import type {
 import type { TenantTx } from '../db/tenant-db.js';
 import { DEFAULT_REPORTS_TIMEZONE } from '../reports/reports.repository.js';
 
-/** A pipeline's payment rule (docs/payments-plan.md §4). Amounts are decimal strings. */
+/** A pipeline's payment rule (docs/payments-module.md §3). Amounts are decimal strings. */
 export interface PaymentRule {
   id: string;
   pipelineId: string;

@@ -633,7 +633,7 @@ export const crmDeals = pgTable.withRLS(
     /**
      * When the deal entered its current pipeline: set on insert, and reset by
      * the `crm_deals_pipeline_joined` trigger when it moves to another one.
-     * A payment rule anchored on the deal counts from here (docs/payments-plan.md P2).
+     * A payment rule anchored on the deal counts from here (docs/payments-module.md P2).
      */
     pipelineJoinedAt: timestamptz('pipeline_joined_at').notNull().defaultNow(),
     createdAt: timestamptz('created_at').notNull().defaultNow(),
@@ -756,7 +756,7 @@ export const CRM_DEAL_LOG_ACTIONS = [
   'followup_cancel_withdrawn',
   // The creator or Owner approved a completed follow-up: it ends, with its notes and outcome.
   'followup_approved',
-  // Payments on the deal (docs/payments-plan.md), written by the payments triggers.
+  // Payments on the deal (docs/payments-module.md), written by the payments triggers.
   'payment_recorded',
   'payment_voided',
 ] as const;
@@ -1245,7 +1245,7 @@ export const organisationSettings = pgTable.withRLS(
   ],
 );
 
-/* ── Payments (docs/payments-plan.md) ─────────────────────────────────────── */
+/* ── Payments (docs/payments-module.md) ─────────────────────────────────────── */
 
 export const PAYMENT_METHODS = ['upi', 'bank_transfer', 'cash', 'card', 'net_banking'] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];

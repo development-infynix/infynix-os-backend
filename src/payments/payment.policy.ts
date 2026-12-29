@@ -3,7 +3,7 @@ import { AccessService } from '../access/access.service.js';
 import type { Actor } from '../tenancy/tenancy.types.js';
 
 /**
- * Who may use each part of the Payments API (docs/payments-plan.md §4).
+ * Who may use each part of the Payments API (docs/payments-module.md §3).
  * Owners always can. Deal and pipeline visibility are checked again by the
  * service (own deals only, pipeline access).
  */

@@ -27,7 +27,7 @@ import { PaymentPolicy } from './payment.policy.js';
 import { PaymentsService } from './payments.service.js';
 
 /**
- * Payments (docs/payments-plan.md): a pipeline's payment rule under
+ * Payments (docs/payments-module.md): a pipeline's payment rule under
  * /crm/pipelines/:id/payment-rule, a deal's payments under
  * /crm/deals/:id/payments, and the ledger under /payments.
  */

@@ -147,7 +147,7 @@ export interface CrmDealCard {
   assignmentSource: CrmAssignmentRule | null;
   /** The deal's active follow-up (at most one), for the card's highlight; null when none. */
   followup: CrmDealCardFollowup | null;
-  /** Under the pipeline's payment rule (docs/payments-plan.md §5); null with no rule. */
+  /** Under the pipeline's payment rule (docs/payments-module.md §4); null with no rule. */
   paymentStatus: CrmPaymentStatus | null;
 }
 
@@ -182,7 +182,7 @@ const activeFollowupJson = (dealId: SQL) => sql`(
 
 /**
  * SQL: the deal's payment status under its pipeline's active rule, worked out
- * now in the company timezone (docs/payments-plan.md §5): 'due' when its first
+ * now in the company timezone (docs/payments-module.md §4): 'due' when its first
  * unpaid cycle's date has come, 'pending' when it comes within 7 days, 'paid'
  * when every cycle is paid (or paid so far, nothing near), null with no rule
  * or nothing expected yet. Never stored, so it can't go stale.
@@ -214,7 +214,7 @@ export const paymentStatusSql = (dealAlias: string) => {
    where r.pipeline_id = ${d}.pipeline_id and r.status = 'active')`;
 };
 
-/** How many days ahead a cycle counts as Pending (docs/payments-plan.md §5). */
+/** How many days ahead a cycle counts as Pending (docs/payments-module.md §4). */
 export const PAYMENT_PENDING_DAYS = 7;
 
 const pipelineColumns = {
