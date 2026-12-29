@@ -10,13 +10,17 @@ import {
   Post,
   Put,
   Query,
+  Res,
 } from '@nestjs/common';
+import type { FastifyReply } from 'fastify';
 import { CurrentActor } from '../tenancy/actor.resolver.js';
 import type { Actor } from '../tenancy/tenancy.types.js';
 import {
   FilterSearchQuery,
   ListPaymentsQuery,
+  DealPaymentsQuery,
   ListRulesQuery,
+  RuleHistoryQuery,
   RecordPaymentDto,
   SavePaymentRuleDto,
   VoidPaymentDto,
@@ -49,6 +53,42 @@ export class PaymentsController {
     return this.payments.saveRule(actor, id, dto);
   }
 
+  @Get('crm/pipelines/:id/payment-rule/history')
+  @Can(PaymentPolicy, 'rules')
+  ruleHistory(
+    @CurrentActor() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: RuleHistoryQuery,
+  ) {
+    return this.payments.ruleHistory(actor, id, query.cursor);
+  }
+
+  /** One rule's history, for the rule details drawer on Payments › Rules. */
+  @Get('payments/rules/:ruleId/history')
+  @Can(PaymentPolicy, 'use')
+  ruleHistoryFor(
+    @CurrentActor() actor: Actor,
+    @Param('ruleId', ParseUUIDPipe) ruleId: string,
+    @Query() query: RuleHistoryQuery,
+  ) {
+    return this.payments.ruleHistoryFor(actor, ruleId, query.cursor);
+  }
+
+  /** Every payment under a rule, as a CSV download (Payment actions › History). */
+  @Get('payments/rules/:ruleId/payments.csv')
+  @Can(PaymentPolicy, 'rules')
+  async rulePaymentsCsv(
+    @CurrentActor() actor: Actor,
+    @Param('ruleId', ParseUUIDPipe) ruleId: string,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    const { filename, csv } = await this.payments.rulePaymentsCsv(actor, ruleId);
+    reply.header('Content-Type', 'text/csv; charset=utf-8');
+    reply.header('Content-Disposition', `attachment; filename="${filename}"`);
+    reply.header('Cache-Control', 'no-store');
+    return csv;
+  }
+
   @Delete('crm/pipelines/:id/payment-rule')
   @HttpCode(204)
   @Can(PaymentPolicy, 'rules')
@@ -58,8 +98,12 @@ export class PaymentsController {
 
   @Get('crm/deals/:id/payments')
   @Can(PaymentPolicy, 'pipeline')
-  dealPayments(@CurrentActor() actor: Actor, @Param('id', ParseUUIDPipe) id: string) {
-    return this.payments.dealPayments(actor, id);
+  dealPayments(
+    @CurrentActor() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: DealPaymentsQuery,
+  ) {
+    return this.payments.dealPayments(actor, id, query.cyclePage);
   }
 
   @Post('crm/deals/:id/payments')

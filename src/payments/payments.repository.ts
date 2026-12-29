@@ -1,7 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { sql, type SQL } from 'drizzle-orm';
 import { type CrmPaymentStatus, paymentStatusSql } from '../crm/crm.repository.js';
-import type { CrmPipelineKind, PaymentMethod, PaymentRuleAnchor, PaymentRuleMethod } from '../db/schema.js';
+import type {
+  CrmPipelineKind,
+  PaymentMethod,
+  PaymentRuleAnchor,
+  PaymentRuleLogAction,
+  PaymentRuleMethod,
+} from '../db/schema.js';
 import type { TenantTx } from '../db/tenant-db.js';
 import { DEFAULT_REPORTS_TIMEZONE } from '../reports/reports.repository.js';
 
@@ -22,6 +28,8 @@ export interface PaymentRule {
   createdByName: string | null;
   createdAt: string;
   archivedAt: string | null;
+  /** Who ended the rule. */
+  archivedByName: string | null;
 }
 
 /** A rule on the Payments page's Rules tab, with what it has brought in. */
@@ -95,6 +103,17 @@ export interface NewPayment {
   recordedBy: string;
 }
 
+/** One entry of a pipeline's payment-rule history. */
+export interface PaymentRuleLog {
+  id: string;
+  action: PaymentRuleLogAction;
+  ruleId: string | null;
+  actorId: string | null;
+  actorName: string | null;
+  details: Record<string, unknown>;
+  createdAt: string;
+}
+
 export interface RuleTerms {
   title: string;
   amount: string;
@@ -117,7 +136,8 @@ const ruleSelect = sql`
   r.cycle_count as "cycleCount", r.cycle_days as "cycleDays", r.anchor,
   r.start_date::text as "startDate", r.status, r.remarks, r.created_by as "createdBy",
   cu.full_name as "createdByName", ${iso(sql`r.created_at`)} as "createdAt",
-  ${iso(sql`r.archived_at`)} as "archivedAt"`;
+  ${iso(sql`r.archived_at`)} as "archivedAt",
+  (select au.full_name from users au where au.id = r.archived_by) as "archivedByName"`;
 
 /** Ledger columns for alias `p`, with rule `pr`, pipeline `pl`, people `ru` and `vu`. */
 const paymentSelect = sql`
@@ -163,6 +183,25 @@ export class PaymentsRepository {
     return rows[0] ?? null;
   }
 
+  /** A rule by id, active or ended (for its export). */
+  async findRule(tx: TenantTx, ruleId: string): Promise<PaymentRule | null> {
+    const { rows } = await tx.execute<PaymentRule & Record<string, unknown>>(sql`
+      select ${ruleSelect}
+        from payment_rules r left join users cu on cu.id = r.created_by
+       where r.id = ${ruleId}`);
+    return rows[0] ?? null;
+  }
+
+  /** Every payment under a rule, voided too, oldest first, as far as this person can see. */
+  async rulePayments(tx: TenantTx, ruleId: string, memberId: string | null): Promise<PaymentRow[]> {
+    const { rows } = await tx.execute<PaymentRow & Record<string, unknown>>(sql`
+      select ${paymentSelect}
+        from payments p ${paymentJoins}
+       where p.rule_id = ${ruleId} ${visibleSql(memberId)}
+       order by p.paid_on asc, p.created_at asc, p.id asc`);
+    return rows;
+  }
+
   /** Whether any payment (voided too) was recorded under the rule: its terms are then fixed. */
   async ruleHasPayments(tx: TenantTx, ruleId: string): Promise<boolean> {
     const { rows } = await tx.execute<{ used: boolean }>(sql`
@@ -188,6 +227,39 @@ export class PaymentsRepository {
              cycle_count = ${terms.cycleCount}, cycle_days = ${terms.cycleDays}, anchor = ${terms.anchor},
              start_date = ${terms.startDate}, remarks = ${terms.remarks}
        where id = ${ruleId} and status = 'active'`);
+  }
+
+  /** Appends to the pipeline's rule history; the actor's name is copied in. */
+  async insertRuleLog(
+    tx: TenantTx,
+    entry: { pipelineId: string; ruleId: string | null; action: PaymentRuleLogAction; details: object; actorId: string },
+  ): Promise<void> {
+    await tx.execute(sql`
+      insert into payment_rule_logs (tenant_id, pipeline_id, rule_id, action, actor_id, actor_name, details)
+      values (nullif(current_setting('app.tenant_id', true), '')::uuid, ${entry.pipelineId}, ${entry.ruleId},
+              ${entry.action}, ${entry.actorId}, (select u.full_name from users u where u.id = ${entry.actorId}),
+              ${JSON.stringify(entry.details)}::jsonb)`);
+  }
+
+  /** The pipeline's rule history, newest first, before the cursor. */
+  async ruleHistory(
+    tx: TenantTx,
+    pipelineId: string,
+    limit: number,
+    before: { createdAt: string; id: string } | null,
+    /** Only this rule's entries (the rule details drawer). */
+    ruleId?: string,
+  ): Promise<PaymentRuleLog[]> {
+    const { rows } = await tx.execute<PaymentRuleLog & Record<string, unknown>>(sql`
+      select l.id, l.action, l.rule_id as "ruleId", l.actor_id as "actorId", l.actor_name as "actorName", l.details,
+             to_char(l.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "createdAt"
+        from payment_rule_logs l
+       where l.pipeline_id = ${pipelineId}
+         ${ruleId ? sql`and l.rule_id = ${ruleId}` : sql``}
+         ${before ? sql`and (l.created_at, l.id) < (${before.createdAt}::timestamptz, ${before.id}::uuid)` : sql``}
+       order by l.created_at desc, l.id desc
+       limit ${limit}`);
+    return rows;
   }
 
   async archiveRule(tx: TenantTx, ruleId: string, userId: string): Promise<void> {

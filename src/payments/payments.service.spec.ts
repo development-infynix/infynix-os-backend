@@ -4,7 +4,7 @@ import type { CrmRepository } from '../crm/crm.repository.js';
 import type { TenantDb, TenantTx } from '../db/tenant-db.js';
 import type { Actor } from '../tenancy/tenancy.types.js';
 import type { DealPaymentContext, PaymentRule, PaymentRow, PaymentsRepository } from './payments.repository.js';
-import { addDays, buildDealPayments, cycleDueDate, PaymentsService } from './payments.service.js';
+import { addDays, buildDealPayments, csvCell, cycleDueDate, paymentsCsv, PaymentsService } from './payments.service.js';
 
 const actor: Actor = {
   user: {
@@ -41,6 +41,7 @@ const rule = (overrides: Partial<PaymentRule> = {}): PaymentRule => ({
   createdByName: 'Owner',
   createdAt: '2026-12-01T00:00:00Z',
   archivedAt: null,
+  archivedByName: null,
   ...overrides,
 });
 
@@ -95,6 +96,27 @@ describe('schedule dates', () => {
   });
 });
 
+describe('payments CSV', () => {
+  it('quotes commas, quotes and newlines, and defuses formulas', () => {
+    expect(csvCell('Acme, Inc')).toBe('"Acme, Inc"');
+    expect(csvCell('say "hi"')).toBe('"say ""hi"""');
+    expect(csvCell('=HYPERLINK("x")')).toBe(`"'=HYPERLINK(""x"")"`);
+    expect(csvCell('@SUM(A1)')).toBe("'@SUM(A1)");
+    expect(csvCell(null)).toBe('');
+    expect(csvCell(3)).toBe('3');
+  });
+
+  it('has a header, one row per payment, and marks voided ones', () => {
+    const csv = paymentsCsv([payment(), payment({ id: 'pay2', voidedAt: '2026-12-29T00:00:00Z', voidReason: 'typo' })]);
+    const lines = csv.replace('\uFEFF', '').trim().split('\r\n');
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toContain('Payment ID,Paid on,Client / company');
+    expect(lines[1]).toContain(',Recorded,');
+    expect(lines[2]).toContain(',Voided,');
+    expect(lines[2]).toContain('typo');
+  });
+});
+
 describe('buildDealPayments', () => {
   it('lists the cycles with the payment that filled each, and skips voided ones', () => {
     const view = buildDealPayments(context(), [
@@ -109,6 +131,16 @@ describe('buildDealPayments', () => {
     ]);
     expect(view.nextCycleNo).toBe(2);
     expect(view.totalReceived).toBe('5250.50');
+  });
+
+  it('pages the cycles 6 at a time, opening on the first unpaid one', () => {
+    const long = context({ rule: rule({ cycleCount: 20 }) });
+    const paid = Array.from({ length: 8 }, (_, i) => payment({ id: `p${i + 1}`, cycleNo: i + 1 }));
+    const view = buildDealPayments(long, paid);
+    expect(view).toMatchObject({ cyclePage: 2, cyclePages: 4, paidCount: 8, nextCycleNo: 9 });
+    expect(view.cycles.map((cycle) => cycle.cycleNo)).toEqual([7, 8, 9, 10, 11, 12]);
+    expect(buildDealPayments(long, paid, 4).cycles.map((cycle) => cycle.cycleNo)).toEqual([19, 20]);
+    expect(buildDealPayments(long, paid, 9).cyclePage).toBe(4);
   });
 
   it('has no cycles without a rule', () => {
@@ -128,6 +160,7 @@ describe('PaymentsService', () => {
   const insertRule = vi.fn<PaymentsRepository['insertRule']>();
   const updateRule = vi.fn<PaymentsRepository['updateRule']>();
   const archiveRule = vi.fn<PaymentsRepository['archiveRule']>();
+  const insertRuleLog = vi.fn<PaymentsRepository['insertRuleLog']>();
   const findPayment = vi.fn<PaymentsRepository['findPayment']>();
   const voidPayment = vi.fn<PaymentsRepository['voidPayment']>();
   const findPipeline = vi.fn<CrmRepository['findPipeline']>();
@@ -143,6 +176,7 @@ describe('PaymentsService', () => {
       insertRule,
       updateRule,
       archiveRule,
+      insertRuleLog,
       findPayment,
       voidPayment,
     } as unknown as PaymentsRepository,
@@ -239,38 +273,66 @@ describe('PaymentsService', () => {
       method: 'any' as const,
       cycleCount: 3,
       cycleDays: 30,
-      anchor: 'pipeline' as const,
       startDate: '2026-12-01',
     };
 
-    it('creates the first rule', async () => {
+    it('sets the due dates from the type: recurring on the pipeline cycle, one-time from joining', async () => {
       activeRule.mockResolvedValueOnce(null).mockResolvedValueOnce(rule());
       await service.saveRule(actor, 'p1', dto);
+      expect(insertRule).toHaveBeenLastCalledWith(tx, 'p1', expect.objectContaining({ anchor: 'pipeline' }), 'u1');
+      activeRule.mockResolvedValueOnce(null).mockResolvedValueOnce(rule());
+      await service.saveRule(actor, 'p1', { ...dto, cycleCount: 1 });
+      expect(insertRule).toHaveBeenLastCalledWith(tx, 'p1', expect.objectContaining({ anchor: 'deal_joined' }), 'u1');
+    });
+
+    it('creates the first rule', async () => {
+      activeRule.mockResolvedValueOnce(null).mockResolvedValueOnce(rule());
+      insertRule.mockResolvedValueOnce('r1');
+      await service.saveRule(actor, 'p1', dto);
       expect(insertRule).toHaveBeenCalledWith(tx, 'p1', expect.objectContaining({ amount: '5000.00' }), 'u1');
+      expect(insertRuleLog).toHaveBeenCalledWith(tx, expect.objectContaining({ action: 'created', ruleId: 'r1' }));
     });
 
-    it('edits in place while no payment uses the rule', async () => {
+    it('edits what it’s for and the remarks in place, and logs the change', async () => {
       activeRule.mockResolvedValue(rule());
-      ruleHasPayments.mockResolvedValue(false);
-      await service.saveRule(actor, 'p1', { ...dto, amount: 6000 });
+      await service.saveRule(actor, 'p1', { ...dto, title: 'Monthly retainer', remarks: 'Net 7' });
       expect(updateRule).toHaveBeenCalled();
       expect(archiveRule).not.toHaveBeenCalled();
+      expect(insertRuleLog).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({
+          action: 'edited',
+          details: expect.objectContaining({
+            changes: { title: { from: 'Retainer', to: 'Monthly retainer' }, remarks: { from: null, to: 'Net 7' } },
+          }),
+        }),
+      );
     });
 
-    it('archives and replaces a used rule when its terms change', async () => {
+    it('refuses to change a rule’s amount, method or dates', async () => {
       activeRule.mockResolvedValue(rule());
-      ruleHasPayments.mockResolvedValue(true);
-      await service.saveRule(actor, 'p1', { ...dto, amount: 6000 });
-      expect(archiveRule).toHaveBeenCalledWith(tx, 'r1', 'u1');
-      expect(insertRule).toHaveBeenCalledWith(tx, 'p1', expect.objectContaining({ amount: '6000.00' }), 'u1');
+      await expect(service.saveRule(actor, 'p1', { ...dto, amount: 6000 })).rejects.toBeInstanceOf(ConflictException);
+      await expect(service.saveRule(actor, 'p1', { ...dto, startDate: '2027-01-01' })).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+      expect(updateRule).not.toHaveBeenCalled();
+      expect(insertRule).not.toHaveBeenCalled();
     });
 
-    it('renames a used rule in place', async () => {
+    it('logs nothing when a save changes nothing', async () => {
       activeRule.mockResolvedValue(rule());
-      ruleHasPayments.mockResolvedValue(true);
-      await service.saveRule(actor, 'p1', { ...dto, title: 'Monthly retainer' });
+      await service.saveRule(actor, 'p1', dto);
       expect(updateRule).toHaveBeenCalled();
-      expect(archiveRule).not.toHaveBeenCalled();
+      expect(insertRuleLog).not.toHaveBeenCalled();
+    });
+
+    it('logs a removal with the rule’s terms', async () => {
+      activeRule.mockResolvedValue(rule());
+      await service.archiveRule(actor, 'p1');
+      expect(insertRuleLog).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({ action: 'removed', ruleId: 'r1', details: { terms: expect.objectContaining({ amount: '5000.00' }) } }),
+      );
     });
 
     it('hides pipelines the person can’t open', async () => {

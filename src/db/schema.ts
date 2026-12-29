@@ -1402,3 +1402,46 @@ export const payments = pgTable.withRLS(
   ],
 );
 
+
+export const PAYMENT_RULE_LOG_ACTIONS = ['created', 'edited', 'replaced', 'removed'] as const;
+export type PaymentRuleLogAction = (typeof PAYMENT_RULE_LOG_ACTIONS)[number];
+
+/**
+ * A pipeline's payment-rule history (Payment actions › History): a rule
+ * created, edited in place, replaced by a new one (its terms changed after
+ * payments were recorded), or removed. Written by the service in the save's
+ * transaction. `details` holds the terms, and for edits and replacements the
+ * changed fields as `{ field: { from, to } }`. Only appended to: no UPDATE or
+ * DELETE for the tenant role.
+ */
+export const paymentRuleLogs = pgTable.withRLS(
+  'payment_rule_logs',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references((): AnyPgColumn => tenants.id, { onDelete: 'cascade' }),
+    pipelineId: uuid('pipeline_id').notNull(),
+    /** The rule the entry is about (the new one for a replacement); kept as a plain id. */
+    ruleId: uuid('rule_id'),
+    action: text().$type<PaymentRuleLogAction>().notNull(),
+    actorId: uuid('actor_id').references((): AnyPgColumn => users.id, { onDelete: 'set null' }),
+    actorName: text('actor_name'),
+    details: jsonb().notNull().default({}),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    index('payment_rule_logs_pipeline_created_idx').on(t.pipelineId, t.createdAt, t.id),
+    // Tenant-scoped, as payment_rules: a log can't point at another company's pipeline.
+    foreignKey({
+      name: 'payment_rule_logs_pipeline_fk',
+      columns: [t.tenantId, t.pipelineId],
+      foreignColumns: [crmPipelines.tenantId, crmPipelines.id],
+    }).onDelete('cascade'),
+    check(
+      'payment_rule_logs_action',
+      sql.raw(`action IN (${PAYMENT_RULE_LOG_ACTIONS.map((a) => `'${a}'`).join(', ')})`),
+    ),
+    tenantIsolation(t.tenantId),
+  ],
+);

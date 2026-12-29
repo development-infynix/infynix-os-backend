@@ -8,6 +8,7 @@ import { CrmRepository } from '../crm/crm.repository.js';
 import { isUniqueViolation } from '../db/errors.js';
 import { TenantDb, type TenantTx } from '../db/tenant-db.js';
 import type { Actor } from '../tenancy/tenancy.types.js';
+import type { PaymentRuleAnchor } from '../db/schema.js';
 import type {
   ListPaymentsQuery,
   RecordPaymentDto,
@@ -16,6 +17,7 @@ import type {
 import {
   type DealPaymentContext,
   type PaymentRule,
+  type PaymentRuleLog,
   type PaymentRow,
   PaymentsRepository,
   type RuleTerms,
@@ -28,11 +30,19 @@ export interface PaymentCycle {
   paymentId: string | null;
 }
 
+/** Cycles per page in the deal's Record payment (a 36-cycle rule is 6 pages). */
+export const CYCLE_PAGE_SIZE = 6;
+
 export interface DealPaymentsResponse {
   rule: PaymentRule | null;
   status: DealPaymentContext['status'];
   today: string;
+  /** This page of the rule's cycles. */
   cycles: PaymentCycle[];
+  cyclePage: number;
+  cyclePages: number;
+  /** Cycles paid, across all pages. */
+  paidCount: number;
   /** The first unpaid cycle (recorded by default); null when all are paid or no rule. */
   nextCycleNo: number | null;
   payments: PaymentRow[];
@@ -46,12 +56,93 @@ export const addDays = (date: string, days: number): string => {
   return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
 };
 
+/**
+ * A rule's due dates follow from its type, not a choice (docs/payments-plan.md §5):
+ * recurring is the pipeline's cycle from the start date, the same for every deal;
+ * one-time is due the later of the start date and the day the deal joins.
+ */
+export const ruleAnchor = (cycleCount: number): PaymentRuleAnchor => (cycleCount > 1 ? 'pipeline' : 'deal_joined');
+
 /** Cycle n is due anchor + (n - 1) × cycle days (docs/payments-plan.md §5). */
 export const cycleDueDate = (anchor: string, cycleDays: number, cycleNo: number) =>
   addDays(anchor, (cycleNo - 1) * cycleDays);
 
 /** Rupee amounts as fixed 2-decimal strings, for `numeric` columns and comparisons. */
 const money = (value: number | string) => Number(value).toFixed(2);
+
+const RULE_HISTORY_PAGE = 30;
+
+const CSV_COLUMNS: [string, (row: PaymentRow) => string | number | null][] = [
+  ['Payment ID', (r) => r.id],
+  ['Paid on', (r) => r.paidOn],
+  ['Client / company', (r) => r.subjectName],
+  ['Pipeline', (r) => r.pipelineName],
+  ['For', (r) => r.title],
+  ['Payment no.', (r) => (r.cycleNo !== null && r.cycleCount ? `${r.cycleNo} of ${r.cycleCount}` : r.cycleNo)],
+  ['Amount (INR)', (r) => r.amount],
+  ['Method', (r) => r.method],
+  ['Reference', (r) => r.reference],
+  ['Remarks', (r) => r.remarks],
+  ['Recorded by', (r) => r.recordedByName],
+  ['Recorded at (UTC)', (r) => r.createdAt],
+  ['Status', (r) => (r.voidedAt ? 'Voided' : 'Recorded')],
+  ['Voided at (UTC)', (r) => r.voidedAt],
+  ['Voided by', (r) => r.voidedByName],
+  ['Void reason', (r) => r.voidReason],
+];
+
+/**
+ * One CSV cell: quoted when it needs to be, and a leading = + - @ (or tab/CR)
+ * neutralised with a quote so a spreadsheet never runs it as a formula.
+ */
+export const csvCell = (value: string | number | null | undefined): string => {
+  if (value === null || value === undefined) return '';
+  let text = String(value);
+  if (typeof value === 'string' && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+};
+
+/** The rows as CSV, with a BOM so Excel reads the ₹ and names as UTF-8. */
+export const paymentsCsv = (rows: PaymentRow[]): string =>
+  '\uFEFF' +
+  [CSV_COLUMNS.map(([name]) => csvCell(name)).join(','), ...rows.map((row) => CSV_COLUMNS.map(([, get]) => csvCell(get(row))).join(','))].join(
+    '\r\n',
+  ) +
+  '\r\n';
+
+/** A safe download name from the rule's title. */
+const csvFilename = (title: string) =>
+  `payments-${title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'rule'}.csv`;
+
+/** The terms a history entry shows (the anchor follows from the cycle count). */
+const RULE_FIELDS = ['title', 'amount', 'method', 'cycleCount', 'cycleDays', 'startDate', 'remarks'] as const;
+type RuleField = (typeof RULE_FIELDS)[number];
+type RuleLike = Pick<RuleTerms, RuleField>;
+
+const normalised = (rule: RuleLike, field: RuleField) =>
+  field === 'amount' ? money(rule.amount) : field === 'remarks' ? (rule.remarks ?? null) : rule[field];
+
+export const termsSnapshot = (rule: RuleLike) =>
+  Object.fromEntries(RULE_FIELDS.map((field) => [field, normalised(rule, field)]));
+
+/** `{ field: { from, to } }` for each term that differs. */
+export const ruleChanges = (before: RuleLike, after: RuleLike) =>
+  Object.fromEntries(
+    RULE_FIELDS.filter((field) => normalised(before, field) !== normalised(after, field)).map((field) => [
+      field,
+      { from: normalised(before, field), to: normalised(after, field) },
+    ]),
+  );
+
+/** A history cursor is `<createdAt ISO>|<id>`; anything else is a bad request. */
+function decodeCursor(cursor: string | undefined): { createdAt: string; id: string } | null {
+  if (!cursor) return null;
+  const [createdAt, id] = cursor.split('|');
+  if (!createdAt || !id || Number.isNaN(Date.parse(createdAt)) || !/^[0-9a-f-]{36}$/i.test(id)) {
+    throw new BadRequestException('Invalid cursor');
+  }
+  return { createdAt, id };
+}
 
 const sumMoney = (values: string[]) =>
   (values.reduce((total, value) => total + Math.round(Number(value) * 100), 0) / 100).toFixed(2);
@@ -86,7 +177,7 @@ export class PaymentsService {
       method: dto.method,
       cycleCount: dto.cycleCount,
       cycleDays: dto.cycleDays,
-      anchor: dto.anchor,
+      anchor: ruleAnchor(dto.cycleCount),
       startDate: dto.startDate,
       remarks: dto.remarks ?? null,
     };
@@ -94,13 +185,23 @@ export class PaymentsService {
       return await this.tenantDb.run(actor.tenant.id, async (tx) => {
         await this.pipelineOrFail(tx, actor, pipelineId);
         const current = await this.payments.activeRule(tx, pipelineId);
+        const log = (ruleId: string, action: 'created' | 'edited', details: object) =>
+          this.payments.insertRuleLog(tx, { pipelineId, ruleId, action, details, actorId: actor.user.id });
         if (!current) {
-          await this.payments.insertRule(tx, pipelineId, terms, actor.user.id);
-        } else if (sameTerms(current, terms) || !(await this.payments.ruleHasPayments(tx, current.id))) {
-          await this.payments.updateRule(tx, current.id, terms);
+          const id = await this.payments.insertRule(tx, pipelineId, terms, actor.user.id);
+          await log(id, 'created', { terms: termsSnapshot(terms) });
         } else {
-          await this.payments.archiveRule(tx, current.id, actor.user.id);
-          await this.payments.insertRule(tx, pipelineId, terms, actor.user.id);
+          // A rule's terms are fixed once set: only what it's for and the remarks change.
+          // Other terms mean removing the rule and adding a new one.
+          if (!sameTerms(current, terms)) {
+            throw new ConflictException(
+              'A payment rule’s amount, method and dates can’t be changed. End the rule and add a new one.',
+            );
+          }
+          await this.payments.updateRule(tx, current.id, terms);
+          const changes = ruleChanges(current, terms);
+          // Saving without a change writes nothing.
+          if (Object.keys(changes).length) await log(current.id, 'edited', { title: terms.title, changes });
         }
         const saved = await this.payments.activeRule(tx, pipelineId);
         if (!saved) throw new NotFoundException('Pipeline not found');
@@ -121,6 +222,62 @@ export class PaymentsService {
       const current = await this.payments.activeRule(tx, pipelineId);
       if (!current) throw new NotFoundException('This pipeline has no payment rule');
       await this.payments.archiveRule(tx, current.id, actor.user.id);
+      await this.payments.insertRuleLog(tx, {
+        pipelineId,
+        ruleId: current.id,
+        action: 'removed',
+        details: { terms: termsSnapshot(current) },
+        actorId: actor.user.id,
+      });
+    });
+  }
+
+  /**
+   * Every payment under a rule as CSV (Payment actions › History, on an ended
+   * rule): one row per payment, voided ones included and marked, with who
+   * recorded and voided it. Managers and staff get the rows they may see.
+   */
+  async rulePaymentsCsv(actor: Actor, ruleId: string): Promise<{ filename: string; csv: string }> {
+    return this.tenantDb.run(actor.tenant.id, async (tx) => {
+      const rule = await this.payments.findRule(tx, ruleId);
+      if (!rule) throw new NotFoundException('Payment rule not found');
+      await this.pipelineOrFail(tx, actor, rule.pipelineId);
+      const rows = await this.payments.rulePayments(tx, ruleId, this.memberId(actor));
+      return { filename: csvFilename(rule.title), csv: paymentsCsv(rows) };
+    });
+  }
+
+  /** A rule's own history (Payments › Rules › a rule › History): set, edited, ended. */
+  async ruleHistoryFor(
+    actor: Actor,
+    ruleId: string,
+    cursor: string | undefined,
+  ): Promise<{ items: PaymentRuleLog[]; nextCursor: string | null }> {
+    const before = decodeCursor(cursor);
+    return this.tenantDb.run(actor.tenant.id, async (tx) => {
+      const rule = await this.payments.findRule(tx, ruleId);
+      if (!rule) throw new NotFoundException('Payment rule not found');
+      await this.pipelineOrFail(tx, actor, rule.pipelineId);
+      const rows = await this.payments.ruleHistory(tx, rule.pipelineId, RULE_HISTORY_PAGE + 1, before, ruleId);
+      const items = rows.slice(0, RULE_HISTORY_PAGE);
+      const last = items[items.length - 1];
+      return { items, nextCursor: rows.length > RULE_HISTORY_PAGE && last ? `${last.createdAt}|${last.id}` : null };
+    });
+  }
+
+  /** Payment actions › History: the pipeline's rule created, edited, replaced and removed. */
+  async ruleHistory(
+    actor: Actor,
+    pipelineId: string,
+    cursor: string | undefined,
+  ): Promise<{ items: PaymentRuleLog[]; nextCursor: string | null }> {
+    const before = decodeCursor(cursor);
+    return this.tenantDb.run(actor.tenant.id, async (tx) => {
+      await this.pipelineOrFail(tx, actor, pipelineId);
+      const rows = await this.payments.ruleHistory(tx, pipelineId, RULE_HISTORY_PAGE + 1, before);
+      const items = rows.slice(0, RULE_HISTORY_PAGE);
+      const last = items[items.length - 1];
+      return { items, nextCursor: rows.length > RULE_HISTORY_PAGE && last ? `${last.createdAt}|${last.id}` : null };
     });
   }
 
@@ -133,11 +290,11 @@ export class PaymentsService {
   /* ── A deal's payments ───────────────────────────────────────────────── */
 
   /** The deal drawer's Payments tab: rule, schedule, status and ledger. */
-  async dealPayments(actor: Actor, dealId: string): Promise<DealPaymentsResponse> {
+  async dealPayments(actor: Actor, dealId: string, cyclePage?: number): Promise<DealPaymentsResponse> {
     return this.tenantDb.run(actor.tenant.id, async (tx) => {
       const context = await this.dealOrFail(tx, actor, dealId);
       const payments = await this.payments.dealPayments(tx, dealId);
-      return buildDealPayments(context, payments);
+      return buildDealPayments(context, payments, cyclePage);
     });
   }
 
@@ -303,7 +460,11 @@ const sameTerms = (rule: PaymentRule, terms: RuleTerms) =>
   rule.startDate === terms.startDate;
 
 /** The Payments tab from the deal's context and ledger. */
-export function buildDealPayments(context: DealPaymentContext, payments: PaymentRow[]): DealPaymentsResponse {
+export function buildDealPayments(
+  context: DealPaymentContext,
+  payments: PaymentRow[],
+  cyclePage?: number,
+): DealPaymentsResponse {
   const { rule, anchor } = context;
   const live = payments.filter((payment) => !payment.voidedAt);
   const byCycle = new Map(
@@ -317,12 +478,22 @@ export function buildDealPayments(context: DealPaymentContext, payments: Payment
           paymentId: byCycle.get(index + 1) ?? null,
         }))
       : [];
+  const nextCycleNo = cycles.find((cycle) => !cycle.paymentId)?.cycleNo ?? null;
+  // Without a page asked for: the one holding the first unpaid cycle, or the last when all are paid.
+  const cyclePages = Math.max(1, Math.ceil(cycles.length / CYCLE_PAGE_SIZE));
+  const page = Math.min(
+    cyclePages,
+    Math.max(1, cyclePage ?? (nextCycleNo ? Math.ceil(nextCycleNo / CYCLE_PAGE_SIZE) : cyclePages)),
+  );
   return {
     rule,
     status: context.status,
     today: context.today,
-    cycles,
-    nextCycleNo: cycles.find((cycle) => !cycle.paymentId)?.cycleNo ?? null,
+    cycles: cycles.slice((page - 1) * CYCLE_PAGE_SIZE, page * CYCLE_PAGE_SIZE),
+    cyclePage: page,
+    cyclePages,
+    paidCount: cycles.filter((cycle) => cycle.paymentId).length,
+    nextCycleNo,
     payments,
     totalReceived: sumMoney(live.map((payment) => payment.amount)),
   };

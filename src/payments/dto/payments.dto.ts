@@ -15,7 +15,6 @@ import {
 import {
   PAYMENT_METHODS,
   type PaymentMethod,
-  type PaymentRuleAnchor,
   type PaymentRuleMethod,
 } from '../../db/schema.js';
 
@@ -32,7 +31,6 @@ const AMOUNT = { maxDecimalPlaces: 2 };
 const MAX_AMOUNT = 9_999_999_999.99;
 
 export const RULE_METHODS: readonly PaymentRuleMethod[] = ['any', ...PAYMENT_METHODS];
-export const RULE_ANCHORS: readonly PaymentRuleAnchor[] = ['pipeline', 'deal_joined'];
 
 /** Payment actions: a pipeline's rule (docs/payments-plan.md P1, P2). */
 export class SavePaymentRuleDto {
@@ -63,9 +61,6 @@ export class SavePaymentRuleDto {
   @Min(1, { message: 'A cycle is 1 to 365 days.' })
   @Max(365, { message: 'A cycle is 1 to 365 days.' })
   cycleDays: number = 30;
-
-  @IsIn(RULE_ANCHORS)
-  anchor: PaymentRuleAnchor;
 
   @Matches(DATE, { message: 'Pick the start date.' })
   startDate: string;
@@ -185,4 +180,21 @@ export class FilterSearchQuery {
   @IsString()
   @MaxLength(100)
   q?: string;
+}
+
+/** A deal's payment cycles, 6 a page; without a page, the one holding the first unpaid cycle. */
+export class DealPaymentsQuery {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(60)
+  cyclePage?: number;
+}
+
+export class RuleHistoryQuery {
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  cursor?: string;
 }

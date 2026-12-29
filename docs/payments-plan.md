@@ -45,7 +45,7 @@ Payment rules on pipelines, and a payments ledger on deals. This covers the
 | # | Decision |
 |---|---|
 | P1 | One **active** payment rule per pipeline, set in the **Payment actions** card. A rule is **one-time** (1 cycle) or **recurring** (2–60 cycles, every 1–365 days). |
-| P2 | **Schedule anchor**, chosen per rule in Payment actions: **Pipeline date**, the same dates for every deal, from the rule's start date, whenever the deal was added (the reference's logic); or **Deal joining date**, each deal's first due date counted from the day it entered the pipeline, or the rule's start date if that's later. |
+| P2 | **Schedule anchor, set by the rule's type** (changed 29 Dec 2026; it was a choice before). **Recurring:** one cycle from the start date, every N days, the same dates for every deal, including deals already in the pipeline (the `pipeline` anchor). **One-time:** due on the start date for deals already in the pipeline, and on the joining day for deals that join later, i.e. the later of the two (the `deal_joined` anchor). The drawer doesn't ask; the server sets `anchor` from `cycle_count`. |
 | P3 | Works in **all pipelines**: Sales, Clients and Opportunities. |
 | P4 | With **no rule**, a free-form payment form stays on the deal (amount, title, method, reference, remarks). With a rule, only the locked rule card shows. |
 | P5 | **Reference / invoice no.** is optional free text for now. Auto-numbering with the document prefix (`INF-0001`) comes with invoices later. |
@@ -67,13 +67,13 @@ Payment rules on pipelines, and a payments ledger on deals. This covers the
 | `method` | `any`, `upi`, `bank_transfer`, `cash`, `card`, `net_banking` |
 | `cycle_count` | 1–60; 1 = one-time |
 | `cycle_days` | 1–365; ignored when `cycle_count = 1` |
-| `anchor` | `pipeline` or `deal_joined` (P2) |
-| `start_date` | date; the first due date (pipeline anchor), or the earliest one (deal anchor) |
+| `anchor` | `pipeline` (recurring) or `deal_joined` (one-time), set by the server from the type (P2) |
+| `start_date` | date; recurring: when the cycle starts; one-time: the earliest due date |
 | `status` | `active` or `archived` |
 | `remarks`, `created_by`, `created_at`, `archived_at`, `archived_by` | |
 
 - Partial unique index `(tenant_id, pipeline_id) where status = 'active'`.
-- **Editing:** title and remarks can always be edited. Amount, method, cycles, days, anchor and start can be edited only while **no payment** uses the rule; after that, saving archives the old rule and creates a new one, in one statement.
+- **Editing (changed 29 Dec 2026):** a saved rule is read-only. Only what it's for (title) and the remarks can be edited, through the pen in Payment actions. Amount, method, cycles, days and the start date can't change: the server answers 409, and the way to change them is to end the rule and add a new one. **End rule** (archives it; called End in the UI, `removed` in the log, `archived` in the table) is in a Danger zone card in the drawer, not the footer. Payments › Rules shows In use / Ended.
 - **Removing a rule** archives it. Its payments stay.
 
 **`payments`** (the ledger; RLS by tenant):
@@ -149,7 +149,7 @@ Board, card and deal responses gain `paymentStatus` (`paid` / `pending` / `due` 
   - one-time or recurring switch;
   - amount, method, title;
   - cycle days and cycles (recurring);
-  - start date and **schedule anchor** (pipeline date or deal joining date);
+  - start date (**Cycle starts** for recurring, **Due from** for one-time); the anchor follows from the type (P2);
   - remarks;
   - the total (amount × cycles) and the first few due dates as a preview;
   - Archive rule.
@@ -204,6 +204,9 @@ Board, card and deal responses gain `paymentStatus` (`paid` / `pending` / `due` 
   - `GET /payments/:id`: one payment, for the ledger's drawer (same visibility as the list; 404 otherwise).
   - `GET /payments/pipelines?q=` and `GET /payments/recorders?q=`: the filter lists, searched by name on the server, at most 50. Pipelines come from Payments itself, so the filter works without the Pipeline menu.
 - **Status:** `paymentStatusSql()` in `src/crm/crm.repository.ts`, on the board, the card and the deal. Pending means within `PAYMENT_PENDING_DAYS` (7).
+- **Anchor:** `ruleAnchor(cycleCount)` in `payments.service.ts`; the save DTO has no `anchor`.
+- **Rule history:** `payment_rule_logs` (migration `20261229051153_payment_rule_logs`), written by the service in the save's transaction: `created` (terms), `edited` (title or remarks; nothing logged when a save changes nothing), `removed` (terms; shown as "ended", with **Download (CSV)**: `GET /payments/rules/:ruleId/payments.csv`, policy `rules`, every payment under the rule incl. voided ones with who recorded and voided them, as far as the person may see; cells quoted, formulas defused, UTF-8 BOM). `replaced` stays allowed in the table but is no longer written, as terms can't change. Append-only for the tenant role; tenant-scoped pipeline key. `GET /crm/pipelines/:id/payment-rule/history?cursor=`, 30 a page. The Payment actions drawer has **Rules** and **History** tabs in its header.
+- **Cycle pages:** `GET /crm/deals/:id/payments?cyclePage=` returns 6 cycles a page (`CYCLE_PAGE_SIZE`) with `cyclePage`, `cyclePages` and `paidCount`; without a page, the one holding the first unpaid cycle (the last when all are paid). Record payment shows the shared `Pagination` inside its card.
 - **Deal joining date:** `crm_deals.pipeline_joined_at`. It's set on insert and reset by the `crm_deals_pipeline_joined` trigger when a deal moves pipeline. It was backfilled from each deal's last `moved` log, otherwise its `created_at`.
 - **Database guards:**
   - The `payments_guard` trigger: a payment is never edited, is voided once, and its links can only be cleared.
@@ -217,7 +220,7 @@ Board, card and deal responses gain `paymentStatus` (`paid` / `pending` / `due` 
 **Frontend:**
 - `lib/payments.ts`.
 - `crm/components/PaymentRuleDrawer.tsx`: the Payment actions card.
-- `crm/components/DealPayments.tsx`: **Record payment**, opened from the deal drawer's **More +** menu. It shows the rule, the cycles and the first unpaid cycle's form, or a hand-typed form when there's no rule.
+- `crm/components/DealPayments.tsx`: **Record payment**, in the deal drawer's Details tab. A card under Remarks holds **+ Schedule follow-up** and **+ Record payment** side by side; each opens its form in that card (also from **More +**). The payment form shows the rule on one line, the cycles and the first unpaid cycle's form, or a hand-typed form when there's no rule.
 - After recording, the drawer opens History filtered to Payments.
 - Payments live in the deal's **History**. The filter beside More shows All activity, Payments or Updates (remarks), filtered on the server: `GET /crm/deals/:id/history?filter=payments|updates`.
 - **Void payment** sits under each recorded payment there.
@@ -232,6 +235,6 @@ Board, card and deal responses gain `paymentStatus` (`paid` / `pending` / `due` 
   - One panel: a table on tablet and up, cards on phones; voided payments struck through. The loader shows while new rows load.
   - The footer's left chip is the total received (Total revenue, or Filtered total), from the shared `Pagination`'s `summary` slot.
   - **View** opens `PaymentDetailsDrawer` (payment, from, recorded; Void payment with that permission).
-  - Rules tab: In use / Archived in the header; the same panel, table and cards.
+  - Rules tab: In use / Ended in the header; a card per rule (grid from tablets up). A card opens `payments/components/RuleDetailsDrawer.tsx`: **Overview** (the rule's terms; Records: payments, received, set by/on, Download (CSV); **End rule** card while in use; "ended on … by …" once ended) and **History** (this rule's entries: `GET /payments/rules/:ruleId/history`, policy `use`). `archivedByName` is on every rule.
   - Empty states: `PaymentsEmpty`, a drawing with one heading and one sentence.
 
