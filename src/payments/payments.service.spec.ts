@@ -4,7 +4,7 @@ import type { CrmRepository } from '../crm/crm.repository.js';
 import type { TenantDb, TenantTx } from '../db/tenant-db.js';
 import type { Actor } from '../tenancy/tenancy.types.js';
 import type { DealPaymentContext, PaymentRule, PaymentRow, PaymentsRepository } from './payments.repository.js';
-import { addDays, buildDealPayments, csvCell, cycleDueDate, paymentsCsv, PaymentsService } from './payments.service.js';
+import { addDays, buildDealPayments, cycleDueDate, PaymentsService } from './payments.service.js';
 
 const actor: Actor = {
   user: {
@@ -93,27 +93,6 @@ describe('schedule dates', () => {
   it('puts cycle n at anchor + (n - 1) × cycle days', () => {
     expect(cycleDueDate('2026-12-01', 30, 1)).toBe('2026-12-01');
     expect(cycleDueDate('2026-12-01', 30, 3)).toBe('2027-01-30');
-  });
-});
-
-describe('payments CSV', () => {
-  it('quotes commas, quotes and newlines, and defuses formulas', () => {
-    expect(csvCell('Acme, Inc')).toBe('"Acme, Inc"');
-    expect(csvCell('say "hi"')).toBe('"say ""hi"""');
-    expect(csvCell('=HYPERLINK("x")')).toBe(`"'=HYPERLINK(""x"")"`);
-    expect(csvCell('@SUM(A1)')).toBe("'@SUM(A1)");
-    expect(csvCell(null)).toBe('');
-    expect(csvCell(3)).toBe('3');
-  });
-
-  it('has a header, one row per payment, and marks voided ones', () => {
-    const csv = paymentsCsv([payment(), payment({ id: 'pay2', voidedAt: '2026-12-29T00:00:00Z', voidReason: 'typo' })]);
-    const lines = csv.replace('\uFEFF', '').trim().split('\r\n');
-    expect(lines).toHaveLength(3);
-    expect(lines[0]).toContain('Payment ID,Paid on,Client / company');
-    expect(lines[1]).toContain(',Recorded,');
-    expect(lines[2]).toContain(',Voided,');
-    expect(lines[2]).toContain('typo');
   });
 });
 

@@ -10,9 +10,7 @@ import {
   Post,
   Put,
   Query,
-  Res,
 } from '@nestjs/common';
-import type { FastifyReply } from 'fastify';
 import { CurrentActor } from '../tenancy/actor.resolver.js';
 import type { Actor } from '../tenancy/tenancy.types.js';
 import {
@@ -74,19 +72,11 @@ export class PaymentsController {
     return this.payments.ruleHistoryFor(actor, ruleId, query.cursor);
   }
 
-  /** Every payment under a rule, as a CSV download (Payment actions › History). */
-  @Get('payments/rules/:ruleId/payments.csv')
+  /** A rule and every payment under it, for the Excel download (Payment actions, rule details). */
+  @Get('payments/rules/:ruleId/payments')
   @Can(PaymentPolicy, 'rules')
-  async rulePaymentsCsv(
-    @CurrentActor() actor: Actor,
-    @Param('ruleId', ParseUUIDPipe) ruleId: string,
-    @Res({ passthrough: true }) reply: FastifyReply,
-  ) {
-    const { filename, csv } = await this.payments.rulePaymentsCsv(actor, ruleId);
-    reply.header('Content-Type', 'text/csv; charset=utf-8');
-    reply.header('Content-Disposition', `attachment; filename="${filename}"`);
-    reply.header('Cache-Control', 'no-store');
-    return csv;
+  rulePayments(@CurrentActor() actor: Actor, @Param('ruleId', ParseUUIDPipe) ruleId: string) {
+    return this.payments.rulePayments(actor, ruleId);
   }
 
   @Delete('crm/pipelines/:id/payment-rule')

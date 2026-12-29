@@ -271,9 +271,17 @@ export class PaymentsRepository {
   /** The Rules tab: rules of the pipelines this person can open (all for the Owner, null). */
   async listRules(
     tx: TenantTx,
-    status: 'active' | 'archived',
+    filter: 'all' | 'active' | 'archived' | 'recurring' | 'one_time',
     memberId: string | null,
   ): Promise<PaymentRuleSummary[]> {
+    const where =
+      filter === 'active' || filter === 'archived'
+        ? sql`r.status = ${filter}`
+        : filter === 'recurring'
+          ? sql`r.cycle_count > 1`
+          : filter === 'one_time'
+            ? sql`r.cycle_count = 1`
+            : sql`true`;
     const { rows } = await tx.execute<PaymentRuleSummary & Record<string, unknown>>(sql`
       select ${ruleSelect}, pl.name as "pipelineName", pl.kind as "pipelineKind",
              coalesce(s.n, 0)::int as "paymentCount", coalesce(s.total, 0)::text as "totalReceived"
@@ -284,9 +292,10 @@ export class PaymentsRepository {
           select count(*) as n, sum(p.amount) as total from payments p
            where p.rule_id = r.id and p.voided_at is null ${visibleSql(memberId)}
         ) s on true
-       where r.status = ${status}
+       where ${where}
          ${memberId === null ? sql`` : sql`and exists (select 1 from crm_pipeline_users pu where pu.pipeline_id = r.pipeline_id and pu.user_id = ${memberId})`}
-       order by ${status === 'active' ? sql`pl.position asc, pl.name asc` : sql`r.archived_at desc`}
+       -- Rules in use first (by pipeline), then ended ones, latest ended first.
+       order by (r.status = 'archived') asc, pl.position asc, pl.name asc, r.archived_at desc nulls first
        limit 200`);
     return rows;
   }

@@ -110,7 +110,8 @@ export type CrmDealOrigin = 'form' | 'clients' | 'companies' | 'import';
 /** One line of a deal's history (docs/pipeline-module.md Part 5). */
 export interface CrmDealLog {
   id: string;
-  action: CrmDealLogAction;
+  /** `payment_overdue` is never stored: dealHistory works it out from the rules (see there). */
+  action: CrmDealLogAction | 'payment_overdue';
   actorId: string | null;
   actorName: string | null;
   details: Record<string, unknown>;
@@ -1008,6 +1009,15 @@ export class CrmRepository {
   /**
    * A deal's history, newest first, `limit` per page. Keyset paging on
    * (created_at, id): `before` is the last entry of the previous page.
+   *
+   * Besides the stored log, each payment that went overdue shows as a
+   * `payment_overdue` entry at the start of its due date (the tenant's time
+   * zone), worked out here rather than stored, so it always agrees with the
+   * rule and the payments (a void brings it back, a payment on or before the
+   * due date means there is none). Overdue = its due date has come (today
+   * included, as the card's Due) with no live payment for that cycle paid on
+   * or before it. Rules in use and ended ones count; an ended rule only up to
+   * the day it ended. The id is a stable hash of rule and cycle.
    */
   async dealHistory(
     tx: TenantTx,
@@ -1022,15 +1032,45 @@ export class CrmRepository {
         : filter === 'updates'
           ? sql`and l.action = 'remarks_updated'`
           : sql``;
+    const overdue =
+      filter === 'updates'
+        ? sql``
+        : sql`
+        union all
+        select md5(r.id::text || ':' || g.n)::uuid, 'payment_overdue', null::uuid, null::text,
+               jsonb_build_object('automatic', true, 'ruleId', r.id, 'title', r.title, 'cycleNo', g.n,
+                                  'cycleCount', r.cycle_count, 'amount', r.amount::text,
+                                  'dueOn', to_char(x.due, 'YYYY-MM-DD')),
+               (x.due::timestamp at time zone tz.zone)
+          from crm_deals d
+          cross join (select coalesce((select s.timezone from report_settings s limit 1), ${DEFAULT_REPORTS_TIMEZONE}) as zone) tz
+          join payment_rules r on r.pipeline_id = d.pipeline_id
+          cross join lateral (
+            select case when r.anchor = 'pipeline' then r.start_date
+                        else greatest(r.start_date, (d.pipeline_joined_at at time zone tz.zone)::date) end as anchor
+          ) a
+          cross join lateral generate_series(1, r.cycle_count) g(n)
+          cross join lateral (select a.anchor + (g.n - 1) * r.cycle_days as due) x
+         where d.id = ${dealId}
+           and x.due <= (now() at time zone tz.zone)::date
+           and (r.archived_at is null or x.due < (r.archived_at at time zone tz.zone)::date)
+           and not exists (select 1 from payments p
+                            where p.rule_id = r.id and p.deal_id = d.id and p.cycle_no = g.n
+                              and p.voided_at is null and p.paid_on <= x.due)`;
     const after = before
-      ? sql`and (l.created_at, l.id) < (${before.createdAt}::timestamptz, ${before.id}::uuid)`
+      ? sql`where (e.created_at, e.id) < (${before.createdAt}::timestamptz, ${before.id}::uuid)`
       : sql``;
     const result = await tx.execute<CrmDealLog>(sql`
-      select l.id, l.action, l.actor_id as "actorId", l.actor_name as "actorName", l.details,
-             to_char(l.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "createdAt"
-        from ${crmDealLogs} l
-       where l.deal_id = ${dealId} ${only} ${after}
-       order by l.created_at desc, l.id desc
+      select e.id, e.action, e.actor_id as "actorId", e.actor_name as "actorName", e.details,
+             to_char(e.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "createdAt"
+        from (
+          select l.id, l.action::text as action, l.actor_id, l.actor_name, l.details, l.created_at
+            from ${crmDealLogs} l
+           where l.deal_id = ${dealId} ${only}
+          ${overdue}
+        ) e
+       ${after}
+       order by e.created_at desc, e.id desc
        limit ${limit}
     `);
     return result.rows;

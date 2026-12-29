@@ -12,6 +12,7 @@ import type { PaymentRuleAnchor } from '../db/schema.js';
 import type {
   ListPaymentsQuery,
   RecordPaymentDto,
+  RuleListFilter,
   SavePaymentRuleDto,
 } from './dto/payments.dto.js';
 import {
@@ -71,48 +72,6 @@ export const cycleDueDate = (anchor: string, cycleDays: number, cycleNo: number)
 const money = (value: number | string) => Number(value).toFixed(2);
 
 const RULE_HISTORY_PAGE = 30;
-
-const CSV_COLUMNS: [string, (row: PaymentRow) => string | number | null][] = [
-  ['Payment ID', (r) => r.id],
-  ['Paid on', (r) => r.paidOn],
-  ['Client / company', (r) => r.subjectName],
-  ['Pipeline', (r) => r.pipelineName],
-  ['For', (r) => r.title],
-  ['Payment no.', (r) => (r.cycleNo !== null && r.cycleCount ? `${r.cycleNo} of ${r.cycleCount}` : r.cycleNo)],
-  ['Amount (INR)', (r) => r.amount],
-  ['Method', (r) => r.method],
-  ['Reference', (r) => r.reference],
-  ['Remarks', (r) => r.remarks],
-  ['Recorded by', (r) => r.recordedByName],
-  ['Recorded at (UTC)', (r) => r.createdAt],
-  ['Status', (r) => (r.voidedAt ? 'Voided' : 'Recorded')],
-  ['Voided at (UTC)', (r) => r.voidedAt],
-  ['Voided by', (r) => r.voidedByName],
-  ['Void reason', (r) => r.voidReason],
-];
-
-/**
- * One CSV cell: quoted when it needs to be, and a leading = + - @ (or tab/CR)
- * neutralised with a quote so a spreadsheet never runs it as a formula.
- */
-export const csvCell = (value: string | number | null | undefined): string => {
-  if (value === null || value === undefined) return '';
-  let text = String(value);
-  if (typeof value === 'string' && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;
-  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-};
-
-/** The rows as CSV, with a BOM so Excel reads the ₹ and names as UTF-8. */
-export const paymentsCsv = (rows: PaymentRow[]): string =>
-  '\uFEFF' +
-  [CSV_COLUMNS.map(([name]) => csvCell(name)).join(','), ...rows.map((row) => CSV_COLUMNS.map(([, get]) => csvCell(get(row))).join(','))].join(
-    '\r\n',
-  ) +
-  '\r\n';
-
-/** A safe download name from the rule's title. */
-const csvFilename = (title: string) =>
-  `payments-${title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'rule'}.csv`;
 
 /** The terms a history entry shows (the anchor follows from the cycle count). */
 const RULE_FIELDS = ['title', 'amount', 'method', 'cycleCount', 'cycleDays', 'startDate', 'remarks'] as const;
@@ -233,17 +192,16 @@ export class PaymentsService {
   }
 
   /**
-   * Every payment under a rule as CSV (Payment actions › History, on an ended
-   * rule): one row per payment, voided ones included and marked, with who
-   * recorded and voided it. Managers and staff get the rows they may see.
+   * A rule and every payment under it, voided ones included, for the Excel
+   * download (built in the browser). Managers and staff get the payments they
+   * may see.
    */
-  async rulePaymentsCsv(actor: Actor, ruleId: string): Promise<{ filename: string; csv: string }> {
+  async rulePayments(actor: Actor, ruleId: string): Promise<{ rule: PaymentRule; items: PaymentRow[] }> {
     return this.tenantDb.run(actor.tenant.id, async (tx) => {
       const rule = await this.payments.findRule(tx, ruleId);
       if (!rule) throw new NotFoundException('Payment rule not found');
       await this.pipelineOrFail(tx, actor, rule.pipelineId);
-      const rows = await this.payments.rulePayments(tx, ruleId, this.memberId(actor));
-      return { filename: csvFilename(rule.title), csv: paymentsCsv(rows) };
+      return { rule, items: await this.payments.rulePayments(tx, ruleId, this.memberId(actor)) };
     });
   }
 
@@ -281,7 +239,7 @@ export class PaymentsService {
     });
   }
 
-  listRules(actor: Actor, status: 'active' | 'archived') {
+  listRules(actor: Actor, status: RuleListFilter) {
     return this.tenantDb.run(actor.tenant.id, (tx) =>
       this.payments.listRules(tx, status, this.memberId(actor)),
     );

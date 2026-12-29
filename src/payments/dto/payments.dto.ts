@@ -167,10 +167,14 @@ export class ListPaymentsQuery {
   q?: string;
 }
 
+export const RULE_LIST_FILTERS = ['all', 'active', 'archived', 'recurring', 'one_time'] as const;
+export type RuleListFilter = (typeof RULE_LIST_FILTERS)[number];
+
+/** Payments › Rules filter: all, in use, ended, recurring or one-time. */
 export class ListRulesQuery {
   @IsOptional()
-  @IsIn(['active', 'archived'])
-  status: 'active' | 'archived' = 'active';
+  @IsIn(RULE_LIST_FILTERS)
+  status: RuleListFilter = 'all';
 }
 
 /** The filter lists' search box (pipelines, people). */
