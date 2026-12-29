@@ -544,6 +544,8 @@ export class CrmService {
           subjectIds: [subject.id],
           createdBy: actor.user.id,
           origin: 'form',
+          // A deal typed in by hand goes on top of its stage, where it's seen.
+          atTop: true,
         });
         if (!added.added) throw new ConflictException(alreadyInPipeline(pipeline.kind));
         const card = await this.crm.dealCardForSubject(tx, pipeline.id, pipeline.kind, subject.id);

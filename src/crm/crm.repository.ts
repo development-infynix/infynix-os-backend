@@ -651,6 +651,11 @@ export class CrmRepository {
       createdBy: string;
       /** Where the deals come from, for their history: the add form, the Clients page, or an import. */
       origin: CrmDealOrigin;
+      /**
+       * Put the new deals at the top of the stage (the add form) instead of
+       * the end (bulk adds): the stage's deals shift down in the same statement.
+       */
+      atTop?: boolean;
     },
   ): Promise<{ stageFound: boolean; found: number; existing: number; added: number }> {
     if (!data.subjectIds.length) return { stageFound: true, found: 0, existing: 0, added: 0 };
@@ -685,7 +690,11 @@ export class CrmRepository {
            and d.${subjectColumn} in (select id from found)
       ),
       start as (
-        select coalesce(max(d.position) + 1, 0) as p from ${crmDeals} d where d.stage_id = (select id from st)
+        ${
+          data.atTop
+            ? sql`select 0 as p`
+            : sql`select coalesce(max(d.position) + 1, 0) as p from ${crmDeals} d where d.stage_id = (select id from st)`
+        }
       ),
       -- The pipeline's rule picks each new deal's owner (docs/pipeline-module.md Part 2).
       -- The row lock queues concurrent adds so round robin never hands out the same turn twice.
@@ -728,6 +737,18 @@ export class CrmRepository {
         on conflict do nothing
         returning 1
       ),
+      ${
+        data.atTop
+          ? sql`-- Make room at the top: the stage's deals move down by the number added.
+      shifted as (
+        update ${crmDeals} d
+           set position = d.position + (select count(*) from ins)
+         where d.stage_id = (select id from st) and d.pipeline_id = ${data.pipelineId}
+           and (select count(*) from ins) > 0
+        returning 1
+      ),`
+          : sql``
+      }
       cursor_moved as (
         update ${crmPipelines}
            set round_robin_cursor = ((select cursor from pipe) + (select count(*) from todo)) % cardinality((select ids from elig))

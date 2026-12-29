@@ -16,13 +16,13 @@ shows the follow-up's state instead.
 
 Each label fits the card's bottom-left spot, next to its dot or icon. Colours
 follow DESIGN.md: green when fine or done, red when something is wrong or the
-deal was closed out, neutral otherwise. There's no amber.
+deal was closed out, blue for New, pink for Reopened, neutral otherwise. There's no amber.
 
 **Stored** (`crm_deals.status`):
 
 | Value | Label | Set by | Look | Where |
 |---|---|---|---|---|
-| `new` | New | App, when the deal is created: by hand, from Clients/Companies, or by import | neutral dot | all |
+| `new` | New | App, when the deal is created: by hand, from Clients/Companies, or by import | blue dot and text | all |
 | `active` | Active | App: the first remarks or stage/pipeline move while New; a follow-up approved, cancelled or deleted (§2). Also by hand. | green dot | all |
 | `no_answer` | No answer | App: the creator approves a No answer follow-up (§3) | neutral dot | all |
 | `on_hold` | On hold | Hand | neutral dot | all |
@@ -30,7 +30,7 @@ deal was closed out, neutral otherwise. There's no amber.
 | `won` | Won | Hand only; payments never set it | green tick | all |
 | `lost` | Lost | Hand, with a reason | red ✕ | all |
 | `disqualified` | Disqualified | Hand, with a reason. Not a real deal (wrong fit, spam); kept out of win/loss numbers | red ⊘ | all |
-| `reopened` | Reopened | App: a closed deal was reopened | neutral ↺ | all |
+| `reopened` | Reopened | App: a closed deal was reopened | pink ↺ | all |
 
 **Shown, not stored.** While a follow-up is open, the card and drawer show its
 state instead of the stored status. Closed deals always show their stored
@@ -44,8 +44,13 @@ status.
 
 **Stale** is worked out when the deal is read. It applies when the pipeline
 has Stale days set and the deal's latest history entry is older than that (or
-its creation date, if it has no history). Stale shows after the status label
-(`· Stale`) and never replaces the status. Closed deals are never stale.
+its creation date, if it has no history). It's shown **in place of** the
+stored status (neutral clock icon), never next to it. Any activity (remarks, a
+move, a status change, a follow-up) clears it. Closed deals are never stale.
+
+What the card shows, first match wins: the open follow-up's state (Follow-up,
+Missed, To approve), then Stale, then the stored status. Closed deals always
+show their own status.
 
 **Closed** means `won`, `lost` or `disqualified`; every other status is open.
 Churned is left out for now, and Retarget is deferred (plan §7).
@@ -143,8 +148,8 @@ Code:
   - `STATUS_CHOICES`, `choiceFits` and `mayChoose` decide what can be chosen.
 - **Kanban card** (`KanbanCard.tsx`), bottom-left spot, one mark with no taking turns:
   - **Pipeline with a payment rule:** the payment status (Paid, due soon, Due). Dues come first, so the deal status isn't shown on the card; it's in the drawer.
-  - **No payment rule:** the deal status, with `· Stale` after it when it applies.
-  - The tooltip has the full wording, the due time and the owner. Reasons are only in History.
+  - **No payment rule:** the shown status (`shownStatus`): the follow-up's state, else Stale, else the stored status.
+  - Hovering the mark shows the app's tooltip (`components/Tooltip.tsx`, not the browser's): the label, what it means, the follow-up's due time and the owner. Reasons are only in History.
 - **Disqualified overlay** (`DisqualifiedOverlay.tsx`):
   - The card is muted. It can't be opened, dragged or selected.
   - **Disqualified ▾** offers Reopen (optional reason) and Delete (the role's Delete deals permission, with the usual confirm).
