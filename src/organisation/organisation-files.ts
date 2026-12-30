@@ -33,3 +33,25 @@ export const logoStorage = uploadToDisk({
     return `tenants/${user.tenantId}/organisation/logo-${randomUUID()}${ext}`;
   },
 });
+
+/** Seals and signatures (§4a): the same image rules and size as the logo. */
+export const MAX_ORGANISATION_IMAGE_BYTES = MAX_LOGO_BYTES;
+/** How many seals, and how many signatures, a company keeps in use. */
+export const MAX_ORGANISATION_IMAGES_PER_KIND = 10;
+
+/** Streams a seal or signature into the company's own folder at a random key. */
+export const organisationImageStorage = uploadToDisk({
+  disk: FILES_DISK,
+  contentTypes: LOGO_TYPES,
+  detectContentType: (bytes, file) =>
+    /\.svg$/i.test(file.originalname) && !bytes.includes(0) && /<svg[\s/>]/i.test(bytes.toString('utf8'))
+      ? SVG
+      : undefined,
+  contentTypeSampleBytes: 64 * 1024,
+  key: (file, req: { user?: AuthUser }) => {
+    const user = req.user;
+    if (!user) throw new UnauthorizedException();
+    const ext = file.extension || (file.contentType === SVG ? '.svg' : '');
+    return `tenants/${user.tenantId}/organisation/image-${randomUUID()}${ext}`;
+  },
+});

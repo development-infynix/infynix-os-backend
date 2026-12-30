@@ -1,15 +1,15 @@
 # Organisation module
 
 The company's own profile: its name, GSTIN, document prefix, logo, address,
-PIN code and state. The owner sets it once in Admin, and other modules read it
+PIN code, state, seals and signatures. The owner sets it once in Admin, and other modules read it
 later: invoice and receipt numbers, PDFs, payments. The fields still to come
-(registrations, banking, invoice defaults, signature and seal) are planned in
+(registrations, banking, invoice defaults) are planned in
 **[organisation-plan.md](organisation-plan.md)**.
 
-- **Status:** first cut built on 23 Dec 2026.
+- **Status:** first cut built on 23 Dec 2026; seals and signatures added on 30 Dec 2026 (§4a).
 - **Where:** Admin › Users › **Manage** (the Roles tab was renamed). The **Organisation** card replaces the Owner card and opens the Organisation settings drawer. Manager and Staff keep their permission cards.
 - **Who:** the Owner only (`TenantPolicy.administer`), like the rest of Admin.
-- **Migrations:** `20261223050812_organisation_settings`, `20261223052833_organisation_drop_slug`, `20261223052837_organisation_doc_prefix`.
+- **Migrations:** `20261223050812_organisation_settings`, `20261223052833_organisation_drop_slug`, `20261223052837_organisation_doc_prefix`, `20261230091737_organisation_images`.
 - **Related:** [role-permissions.md](role-permissions.md), [access-model.md](access-model.md), [clients-module.md](clients-module.md)
 
 ---
@@ -68,6 +68,16 @@ the defaults.
 - **Links:** the API returns `logo.url`, a 15-minute signed link, with the name, size and content type.
 - **Upload timing:** the logo uploads as soon as it's chosen, separately from Save.
 
+## 4a. Seals and signatures
+
+- **Source of truth:** the company's seals and authorised signatures live here, and nowhere else. Proposals, quotes and invoices pick from these lists; they never take their own uploads.
+- **Several of each,** each with a **title** that tells them apart in pickers ("Company seal", "Rahul Menon, Director"). Titles are unique per kind among the ones in use, ignoring case, and at most 80 characters. Up to 10 seals and 10 signatures.
+- **Table `organisation_images`:** `kind` (`seal | signature`), `title`, the file's key, name, size and content type, `created_by`, `archived_at`. RLS by `tenant_id`; the app role has no DELETE grant.
+- **Files:** the same rules as the logo (PNG, JPEG, WebP or a safe SVG, at most 512 KB), stored at `tenants/<tenantId>/organisation/image-<uuid>.<ext>`. A refused or failed upload deletes its file.
+- **Removing archives it** (`archived_at`): it leaves the lists, but the row and the file stay, so a document that already printed it still shows it. Files of archived images are never deleted.
+- **Reading from other modules:** the Organisation API is Owner-only. Other modules read the images in their own service, server-side (`organisation_images` where `archived_at is null`, or by id for a document that stored one), and sign their own short-lived links.
+- **Saving:** each add, rename and remove saves straight away, separately from the form's Save.
+
 ## 5. API
 
 Every route is Owner-only.
@@ -78,6 +88,11 @@ Every route is Owner-only.
 | PATCH | `/api/v1/organisation` | Saves the whole profile: `name`, `gstin`, `docPrefix`, `address`, `pinCode`, `stateCode`. A wrong format returns 400 with the reason. |
 | POST | `/api/v1/organisation/logo` | Multipart field `file`. Too large returns 413; a wrong type returns 415; a risky SVG returns 400. |
 | DELETE | `/api/v1/organisation/logo` | Removes the logo and its file |
+| POST | `/api/v1/organisation/images?kind=seal\|signature&title=…` | Multipart field `file`. Adds a seal or signature. 409 for a title in use; 400 at the limit of 10. |
+| PATCH | `/api/v1/organisation/images/:id` | `{ title }`: renames one. 409 for a title in use. |
+| DELETE | `/api/v1/organisation/images/:id` | Archives one (§4a); the file stays |
+
+Every route returns the whole profile, which includes `seals` and `signatures`, each with a 15-minute signed link.
 
 ## 6. Frontend
 
@@ -89,6 +104,7 @@ Every route is Owner-only.
   - The settings form, with Save in a pinned footer.
   - Under the prefix field, a "Suggest" button and a preview of the first number (`INF-0001`).
   - Logo upload with a preview.
+- **`admin/components/OrganisationImagesSection.tsx`:** the Seals and Signatures cards at the end of the drawer. "Add" asks for a title, then the image; each row shows a preview, the title and size, with Rename and Remove (confirmed).
 - **`mainpage/components/Sidebar.tsx`:** the Owner's avatar shows the organisation's logo when there is one. Only the Owner can read it, and the avatar falls back to initials if the link fails.
 
 ## 7. Code and tests
@@ -106,6 +122,6 @@ The other fields in [organisation-plan.md](organisation-plan.md) §3:
 - a fuller address and contact details;
 - banking and UPI;
 - invoice defaults and series numbering;
-- signature and seal images.
+- the signatory's name and designation, if a signature's title isn't enough.
 
 Also still to come: a change log for the profile, and actual use of the prefix by the Invoices and Payments modules.

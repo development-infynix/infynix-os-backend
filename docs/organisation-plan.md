@@ -132,6 +132,8 @@ per company when the payments module needs them.
 | 38 | Signature image | PNG transparent |
 | 39 | Company seal image | round stamp PNG transparent, placed over/beside the signature |
 
+> **Built differently (30 Dec 2026):** seals and signatures are lists, each image with a title, in `organisation_images`. See organisation-module.md §4a.
+
 ### Later (not in first cut)
 
 - Multiple branches / GST offices, quotation and PO numbering, social links,

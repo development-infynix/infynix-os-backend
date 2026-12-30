@@ -1296,6 +1296,49 @@ export const organisationSettings = pgTable.withRLS(
   ],
 );
 
+/** What an organisation image is: a company seal, or an authorised signature. */
+export const ORGANISATION_IMAGE_KINDS = ['seal', 'signature'] as const;
+export type OrganisationImageKind = (typeof ORGANISATION_IMAGE_KINDS)[number];
+
+/**
+ * The company's seals and signatures (Admin › Manage › Organisation,
+ * docs/organisation-module.md §4a): the one place other modules (proposals,
+ * quotes, invoices) take them from. Several of each, each with a title.
+ * Removing one archives it (`archived_at`): a document that already printed
+ * it keeps its file, so files are never deleted while archived.
+ */
+export const organisationImages = pgTable.withRLS(
+  'organisation_images',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references((): AnyPgColumn => tenants.id, { onDelete: 'cascade' }),
+    kind: text().$type<OrganisationImageKind>().notNull(),
+    title: text().notNull(),
+    fileKey: text('file_key').notNull(),
+    fileName: text('file_name').notNull(),
+    fileSize: integer('file_size').notNull(),
+    contentType: text('content_type').notNull(),
+    createdBy: uuid('created_by').references((): AnyPgColumn => users.id, { onDelete: 'set null' }),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+    archivedAt: timestamptz('archived_at'),
+  },
+  (t) => [
+    uniqueIndex('organisation_images_tenant_id_id_key').on(t.tenantId, t.id),
+    // Titles tell them apart in pickers: unique per kind among the ones in use.
+    uniqueIndex('organisation_images_title_key')
+      .on(t.tenantId, t.kind, sql`lower(${t.title})`)
+      .where(sql`${t.archivedAt} IS NULL`),
+    index('organisation_images_tenant_kind_idx').on(t.tenantId, t.kind, t.createdAt),
+    check('organisation_images_kind', sql`${t.kind} IN ('seal', 'signature')`),
+    check('organisation_images_title_length', sql`char_length(${t.title}) BETWEEN 1 AND 80`),
+    check('organisation_images_file_size', sql`${t.fileSize} > 0`),
+    tenantIsolation(t.tenantId),
+  ],
+);
+
 /* ── Payments (docs/payments-module.md) ─────────────────────────────────────── */
 
 export const PAYMENT_METHODS = ['upi', 'bank_transfer', 'cash', 'card', 'net_banking'] as const;
