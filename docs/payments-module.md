@@ -214,7 +214,7 @@ rule details drawer.
 |---|---|---|
 | 1 | **Razorpay** | Payment links from a deal; webhooks that create the same `payments` rows. Blocked until the Razorpay keys are available. |
 | 2 | **Invoices and receipts** | Auto-numbered (`INF-0001`, P5), as PDFs generated once and stored, so downloads are instant. |
-| 3 | **Reminders before a due date** | Needs notifications, which the app doesn't have yet. |
+| 3 | **Reminders before a due date** | Phase 4 of [notification-plan.md](notification-plan.md). Recording and voiding already notify the Owner and the deal's owner. |
 | 4 | **Partial payments** | A cycle is paid in full or not at all today. |
 | 5 | **Budgets and outgoings** | The old "Budget" half of the menu: money going out, budgets per pipeline or month, and later accounting ledgers. Not started. |
 | 6 | Browser run-through | §9. |

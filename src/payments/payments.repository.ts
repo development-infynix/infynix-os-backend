@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { sql, type SQL } from 'drizzle-orm';
+import { roleHasKey } from '../access/permissions.js';
 import { type CrmPaymentStatus, paymentStatusSql } from '../crm/crm.repository.js';
 import type {
   CrmPipelineKind,
@@ -9,6 +10,7 @@ import type {
   PaymentRuleMethod,
 } from '../db/schema.js';
 import type { TenantTx } from '../db/tenant-db.js';
+import { insertNotices } from '../notifications/notifications.sql.js';
 import { DEFAULT_REPORTS_TIMEZONE } from '../reports/reports.repository.js';
 
 /** A pipeline's payment rule (docs/payments-module.md §3). Amounts are decimal strings. */
@@ -166,6 +168,23 @@ const visibleSql = (memberId: string | null) =>
         select 1 from crm_deals d
           join crm_pipeline_users pu on pu.pipeline_id = d.pipeline_id and pu.user_id = ${memberId}
          where d.id = p.deal_id and d.owner_id = ${memberId})`;
+
+/**
+ * Tells the company Owner and the deal's owner about the payment in the CTE
+ * `p` (docs/notification-plan.md D12). The link needs the Payments menu.
+ */
+const paymentNotices = (what: 'recorded' | 'voided', actorId: string) =>
+  insertNotices({
+    actorId,
+    entityType: 'payment',
+    rows: sql`
+      select w.id as user_id, ${`payments.${what}`} as kind, ${what === 'recorded' ? 'Payment recorded' : 'Payment voided'} as title,
+             p.subject_name || ' · ₹' || trim(to_char(p.amount, 'FM99,99,99,99,99,99,990.00')) || ' · ' || p.title
+               || coalesce(' · ' || p.void_reason, '') as body,
+             case when ${roleHasKey(sql`w`, 'payments')} then '/payments?payment=' || p.id end as link,
+             p.tenant_id, p.id as entity_id, ${`payment:`}::text || p.id || ${`:${what}`}::text as dedupe_key
+        from p join users w on w.role = 'owner' or w.id = (select d.owner_id from crm_deals d where d.id = p.deal_id)`,
+  });
 
 /** An ILIKE pattern matching `text` anywhere, with its wildcards escaped. */
 const contains = (text: string) => `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -357,10 +376,12 @@ export class PaymentsRepository {
 
   /**
    * Records a payment, copying the deal's subject (and its name) and pipeline
-   * so the row outlives them. The deal-history trigger logs it.
+   * so the row outlives them. The deal-history trigger logs it, and the Owner
+   * and the deal's owner are told in the same statement.
    */
   async insertPayment(tx: TenantTx, data: NewPayment): Promise<string | null> {
     const { rows } = await tx.execute<{ id: string }>(sql`
+      with p as (
       insert into payments (tenant_id, deal_id, client_id, company_id, pipeline_id, subject_name,
                             rule_id, cycle_no, title, amount, method, reference, paid_on, remarks, recorded_by)
       select d.tenant_id, d.id, d.client_id, d.company_id, d.pipeline_id, coalesce(cl.name, co.name, 'Unknown'),
@@ -370,7 +391,9 @@ export class PaymentsRepository {
         left join clients cl on cl.id = d.client_id
         left join companies co on co.id = d.company_id
        where d.id = ${data.dealId}
-      returning id`);
+      returning *),
+      n as (${paymentNotices('recorded', data.recordedBy)})
+      select id from p`);
     return rows[0]?.id ?? null;
   }
 
@@ -391,12 +414,16 @@ export class PaymentsRepository {
     return rows[0] ?? null;
   }
 
-  /** Voids a payment once; false if it was already voided. */
+  /** Voids a payment once and tells the Owner and the deal's owner; false if it was already voided. */
   async voidPayment(tx: TenantTx, id: string, userId: string, reason: string): Promise<boolean> {
     const { rows } = await tx.execute<{ id: string }>(sql`
-      update payments set voided_at = now(), voided_by = ${userId}, void_reason = ${reason}
-       where id = ${id} and voided_at is null
-      returning id`);
+      with p as (
+        update payments set voided_at = now(), voided_by = ${userId}, void_reason = ${reason}
+         where id = ${id} and voided_at is null
+        returning *
+      ),
+      n as (${paymentNotices('voided', userId)})
+      select id from p`);
     return rows.length > 0;
   }
 

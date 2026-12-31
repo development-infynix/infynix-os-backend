@@ -4,6 +4,15 @@ import type { TenantTx } from '../db/tenant-db.js';
 import { roleHasKey } from '../access/permissions.js';
 import type { CalendarEventType, FollowupStatus, TaskPriority, TaskStatus } from '../db/schema.js';
 import { eligibleOwners } from '../crm/crm-assignment.repository.js';
+import {
+  cancelledNotices,
+  createdNotices,
+  deletedNotices,
+  editedNotices,
+  EVENT_RETURNING,
+  restoredNotices,
+  workNotices,
+} from '../notifications/calendar-notices.js';
 import { DEFAULT_REPORTS_TIMEZONE } from '../reports/reports.repository.js';
 
 /** An event as the repository reads it. Timestamps are ISO strings. */
@@ -326,8 +335,8 @@ export class CalendarRepository {
   }
 
   /**
-   * Inserts the event, its members and the `created` log entry in one
-   * statement. Members must be active people in the company who can open the
+   * Inserts the event, its members, the `created` log entry and the
+   * notifications in one statement. Members must be active people in the company who can open the
    * Calendar; the creator is never stored as a member. Returns the new id and
    * how many of `memberIds` qualified (the caller rejects a shortfall).
    */
@@ -349,7 +358,7 @@ export class CalendarRepository {
           ${event.location}, ${event.visibility}, ${event.assigneeId ?? null}::uuid, ${event.priority ?? null},
           ${event.dealId ?? null}::uuid, ${me}::uuid
         )
-        returning id, tenant_id, status
+        returning ${EVENT_RETURNING}
       ),
       valid as (
         select u.id from users u
@@ -363,7 +372,8 @@ export class CalendarRepository {
       l as (
         insert into calendar_event_log (tenant_id, event_id, actor_id, action, to_status)
         select e.tenant_id, e.id, ${me}::uuid, 'created', e.status from e
-      )
+      ),
+      n as (${createdNotices(event.type, event.visibility, me)})
       select e.id, (select count(*) from valid)::int as "validMembers", (select count(*) from m)::int as inserted
         from e`);
     return result.rows[0];
@@ -372,7 +382,7 @@ export class CalendarRepository {
   /**
    * Applies an edit against the version that was read, replaces the member
    * list when `memberIds` is given (removing the dropped, adding the new),
-   * and logs it, all in one statement. `updated` is 0 when the version was
+   * logs it and notifies, all in one statement. `updated` is 0 when the version was
    * stale or the event is gone.
    */
   async update(
@@ -403,10 +413,13 @@ export class CalendarRepository {
       updated: number;
       validMembers: number;
     }>(sql`
-      with e as (
+      with old as (
+        select starts_at, ends_at, location from calendar_events where id = ${id}::uuid
+      ),
+      e as (
         update calendar_events set ${sql.join(sets, sql`, `)}
          where id = ${id}::uuid and version = ${version} and deleted_at is null
-        returning id, tenant_id, created_by
+        returning ${EVENT_RETURNING}
       ),
       valid as (
         select u.id from users u, e
@@ -427,7 +440,8 @@ export class CalendarRepository {
       l as (
         insert into calendar_event_log (tenant_id, event_id, actor_id, action, meta)
         select e.tenant_id, e.id, ${me}::uuid, 'updated', ${JSON.stringify({ changed })}::jsonb from e
-      )
+      ),
+      n as (${editedNotices(me)})
       select (select count(*) from e)::int as updated, (select count(*) from valid)::int as "validMembers"`);
     return result.rows[0];
   }
@@ -445,12 +459,13 @@ export class CalendarRepository {
         update calendar_events
            set status = 'cancelled', cancel_reason = ${reason}, version = version + 1, updated_at = now()
          where id = ${id}::uuid and version = ${version} and status = 'scheduled' and deleted_at is null
-        returning id, tenant_id
+        returning ${EVENT_RETURNING}
       ),
       l as (
         insert into calendar_event_log (tenant_id, event_id, actor_id, action, from_status, to_status, reason)
         select e.tenant_id, e.id, ${me}::uuid, 'cancelled', 'scheduled', 'cancelled', ${reason} from e
-      )
+      ),
+      n as (${cancelledNotices(me)})
       select id from e`);
     return result.rows.length > 0;
   }
@@ -471,19 +486,20 @@ export class CalendarRepository {
            set status = 'scheduled', cancel_reason = null, version = version + 1, updated_at = now()
          where id = ${id}::uuid and version = ${version} and status = 'cancelled'
            and starts_at > now() and deleted_at is null
-        returning id, tenant_id
+        returning ${EVENT_RETURNING}
       ),
       l as (
         insert into calendar_event_log (tenant_id, event_id, actor_id, action, from_status, to_status)
         select e.tenant_id, e.id, ${me}::uuid, 'restored', 'cancelled', 'scheduled' from e
-      )
+      ),
+      n as (${restoredNotices(me)})
       select id from e`);
     return result.rows.length > 0;
   }
 
   /**
    * One task change (an edit or a workflow step) against the version that was
-   * read, with its log entry, in one statement. False when the version was
+   * read, with its log entry and notifications, in one statement. False when the version was
    * stale or the task is gone.
    */
   async updateTask(
@@ -508,18 +524,34 @@ export class CalendarRepository {
               : sql``;
       sets.push(sql`${sql.identifier(column)} = ${v}${cast}`);
     }
+    // A task's log names its step in `meta` (its action is the log wording); a follow-up's action is the step.
+    const edited = log.action === 'updated' || log.action === 'reassigned';
+    const notices = workNotices(
+      {
+        type,
+        step: edited ? null : typeof log.meta?.step === 'string' ? log.meta.step : log.action,
+        reason: log.reason ?? null,
+        reassigned: patch.assignee_id !== undefined,
+        moved: patch.ends_at !== undefined,
+      },
+      me,
+    );
     const result = await tx.execute<{ id: string }>(sql`
-      with e as (
+      with old as (
+        select assignee_id from calendar_events where id = ${id}::uuid
+      ),
+      e as (
         update calendar_events set ${sql.join(sets, sql`, `)}
          where id = ${id}::uuid and version = ${version} and type = ${type} and deleted_at is null
-        returning id, tenant_id
+        returning ${EVENT_RETURNING}
       ),
       l as (
         insert into calendar_event_log (tenant_id, event_id, actor_id, action, from_status, to_status, reason, meta)
         select e.tenant_id, e.id, ${me}::uuid, ${log.action}, ${log.fromStatus ?? null}, ${log.toStatus ?? null},
                ${log.reason ?? null}, ${JSON.stringify(log.meta ?? {})}::jsonb
           from e
-      )
+      )${notices ? sql`,
+      n as (${notices})` : sql``}
       select id from e`);
     return result.rows.length > 0;
   }
@@ -532,19 +564,20 @@ export class CalendarRepository {
     return result.rows[0] ?? null;
   }
 
-  /** Soft delete (the log keeps the event), and logs it. */
+  /** Soft delete (the log keeps the event), logs it and notifies. */
   async remove(tx: TenantTx, me: string, id: string): Promise<boolean> {
     const result = await tx.execute<{ id: string }>(sql`
       with e as (
         update calendar_events
            set deleted_at = now(), deleted_by = ${me}::uuid, version = version + 1, updated_at = now()
          where id = ${id}::uuid and deleted_at is null
-        returning id, tenant_id, status
+        returning ${EVENT_RETURNING}
       ),
       l as (
         insert into calendar_event_log (tenant_id, event_id, actor_id, action, from_status)
         select e.tenant_id, e.id, ${me}::uuid, 'deleted', e.status from e
-      )
+      ),
+      n as (${deletedNotices(me)})
       select id from e`);
     return result.rows.length > 0;
   }

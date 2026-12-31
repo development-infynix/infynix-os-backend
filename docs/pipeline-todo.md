@@ -46,7 +46,7 @@ The **Qualification actions** card in Pipeline › Actions is a placeholder. Its
 - **Clients page settings for staff** (to discuss 24 Dec 2026): whether the Clients page limits what staff see. It affects whom staff can pick when creating follow-ups (F7).
 - **A creator who loses access to a pipeline** (to discuss 24 Dec 2026): what happens to the follow-ups they created there.
 - **Pipeline-wide history panel:** the activity log was built per deal (the History tab). A panel listing a whole pipeline's changes (rules, access lists, bulk tools) wasn't built.
-- **Follow-up reminders:** should the assignee get a notification before the due time? The app has no notification system yet.
+- **Follow-up reminders:** should the assignee get a notification before the due time? Planned: 15 minutes before ([notification-plan.md](notification-plan.md), Phase 3). Assignments, steps and missed times already notify.
 - **Follow-up reopen:** reopening completed or cancelled follow-ups is Owner-only (like tasks). Should the creator also be able to?
 - **More than one contact per company** ([Part 7](pipeline-module.md#part-7-opportunities) B7): today each company has one required contact person, stored on the company. If several are needed: a `company_contacts` table (name, role, phone, email, primary) owned by the company, and a point of contact on an opportunity. Contacts stay out of Clients (decided 28 Dec 2026).
 - **Amount and close date** on opportunities (and deals): not wanted yet.

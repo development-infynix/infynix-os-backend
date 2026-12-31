@@ -1,0 +1,38 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "c3ed5528-6819-4d43-957a-98b038354675",
+  "prevIds": [
+    "e99f58fb-66f8-4fc7-b872-7c6700aa5e08"
+  ],
+  "footprints": [
+    {
+      "statementType": "alter_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "notifications"
+      ],
+      "writes": [
+        "s|ck|public.notifications.notifications_link"
+      ],
+      "reads": [
+        "n|tbl|public.notifications",
+        "n|sch|public",
+        "n|col|public.notifications.link",
+        "e|col|public.notifications.link"
+      ],
+      "sqlHash": "d46e408a3d0de202"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"notifications\",\"notifications_link\"]",
+      "set": {
+        "value": "\"link\" like '/%' and \"link\" not like '//%'"
+      }
+    }
+  ]
+}

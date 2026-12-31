@@ -1539,3 +1539,113 @@ export const paymentRuleLogs = pgTable.withRLS(
     tenantIsolation(t.tenantId),
   ],
 );
+
+/* ── Notifications (docs/notification-plan.md) ───────────────────────────── */
+
+/**
+ * What a notification is about. Each is also a switch the Owner can turn off
+ * for the company (§5a). The `soon` and `missing` reminders arrive in Phase 3.
+ */
+export const NOTIFICATION_KINDS = [
+  'announcements.posted',
+  'announcements.changed',
+  'announcements.soon',
+  'meetings.invited',
+  'meetings.changed',
+  'meetings.soon',
+  'tasks.assigned',
+  'tasks.status',
+  'tasks.failed',
+  'tasks.soon',
+  'followups.assigned',
+  'followups.status',
+  'followups.failed',
+  'followups.soon',
+  'reports.remarked',
+  'reports.missing',
+  'payments.recorded',
+  'payments.voided',
+] as const;
+export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
+
+const kindList = NOTIFICATION_KINDS.map((kind) => `'${kind}'`).join(', ');
+
+/**
+ * One person's in-app inbox. RLS keeps rows inside the company, not to the
+ * person: every inbox query also filters `user_id`. Dismissing sets
+ * `dismissed_at` (the row stays, so a "failed" notice isn't added again).
+ */
+export const notifications = pgTable.withRLS(
+  'notifications',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references((): AnyPgColumn => tenants.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id').notNull(),
+    kind: text().$type<NotificationKind>().notNull(),
+    title: text().notNull(),
+    body: text(),
+    /** A path in the app; null when there's nothing to open. */
+    link: text(),
+    /** Who did it; null for the clock, and once that person is deleted. */
+    actorId: uuid('actor_id'),
+    entityType: text('entity_type'),
+    entityId: uuid('entity_id'),
+    /** One notification per person per key, so a retry can't notify twice. */
+    dedupeKey: text('dedupe_key').notNull(),
+    /** How many changes this row stands for (a bulk move folds into one). */
+    itemCount: integer('item_count').notNull().default(1),
+    readAt: timestamptz('read_at'),
+    dismissedAt: timestamptz('dismissed_at'),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('notifications_tenant_id_id_key').on(t.tenantId, t.id),
+    uniqueIndex('notifications_dedupe_key').on(t.tenantId, t.userId, t.dedupeKey),
+    index('notifications_user_created_idx').on(t.tenantId, t.userId, t.createdAt.desc()),
+    foreignKey({
+      name: 'notifications_user_fk',
+      columns: [t.tenantId, t.userId],
+      foreignColumns: [users.tenantId, users.id],
+    }).onDelete('cascade'),
+    // The migration writes ON DELETE SET NULL ("actor_id").
+    foreignKey({
+      name: 'notifications_actor_fk',
+      columns: [t.tenantId, t.actorId],
+      foreignColumns: [users.tenantId, users.id],
+    }).onDelete('set null'),
+    check('notifications_kind', sql.raw(`kind IN (${kindList})`)),
+    check('notifications_title', sql`char_length(${t.title}) between 1 and 200`),
+    check('notifications_body', sql`char_length(${t.body}) <= 500`),
+    check('notifications_link', sql`${t.link} like '/%' and ${t.link} not like '//%'`),
+    check('notifications_item_count', sql`${t.itemCount} >= 1`),
+    tenantIsolation(t.tenantId),
+  ],
+);
+
+/** The Owner's on/off choice per event, for the whole company. No row means on. */
+export const notificationSwitches = pgTable.withRLS(
+  'notification_switches',
+  {
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references((): AnyPgColumn => tenants.id, { onDelete: 'cascade' }),
+    key: text().$type<NotificationKind>().notNull(),
+    enabled: boolean().notNull(),
+    updatedBy: uuid('updated_by'),
+    /** When it was last switched: failures from before it came back on aren't notified. */
+    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: 'notification_switches_pkey', columns: [t.tenantId, t.key] }),
+    // The migration writes ON DELETE SET NULL ("updated_by").
+    foreignKey({
+      name: 'notification_switches_updated_by_fk',
+      columns: [t.tenantId, t.updatedBy],
+      foreignColumns: [users.tenantId, users.id],
+    }).onDelete('set null'),
+    check('notification_switches_key', sql.raw(`key IN (${kindList})`)),
+    tenantIsolation(t.tenantId),
+  ],
+);
