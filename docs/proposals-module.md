@@ -39,9 +39,9 @@ accepted or declined. The app doesn't send anything itself yet.
 - `items`, `pages`, `design` and `buyer` are JSON on the `proposals` row, so a save is one
   statement. [document.schema.ts](../src/proposals/document.schema.ts) (Zod) checks all of it on
   every save: 13 block types, at most 200 items, 40 pages and 40 blocks a page.
-- **Images** are stored as file keys under `tenants/<tenantId>/proposals/` (PNG, JPEG or WebP, 4 MB).
-  Any other key is refused. Responses carry 15-minute links in `document.files`. Replaced
-  images aren't deleted yet.
+- **Images** are file keys from Media ([cover-studio-and-media-plan.md](cover-studio-and-media-plan.md) §4).
+  A save checks each newly added key is one of the company's own images. Responses carry 15-minute links
+  in `document.files`.
 - **Seal and signature** come from Organisation only.
 - New proposals start from [starter-pages.ts](../src/proposals/starter-pages.ts).
 
@@ -86,7 +86,7 @@ picker shows clients only to people with the Clients menu, and companies likewis
 | POST | `/proposals` `{kind, clientId \| companyId \| dealId}` | create |
 | GET | `/proposals/customers?q` | create |
 | GET | `/proposals/people` | Owner |
-| POST | `/proposals/images` (multipart `file`) | create |
+| POST | `/proposals/images` (older upload address; use `/media`) | create |
 | GET | `/proposals/:id`, `/proposals/:id/versions/:no` | menu |
 | PUT | `/proposals/:id` (the whole document, with `revision`) | create |
 | POST | `/proposals/:id/status` `{status, revision}` | send |
@@ -101,6 +101,9 @@ so two windows never overwrite each other.
 
 ## 8. Frontend (`src/proposals`)
 
+- The studio has three tabs: **Cover** (a free canvas, `editor/CoverCanvas.tsx`), **Content** (pages and blocks;
+  items are edited inside the price blocks, which all share them) and **Media**. See
+  [cover-studio-and-media-plan.md](cover-studio-and-media-plan.md).
 - `editor/useProposalDraft.ts`: autosave 0.8 s after the last change, one save at a time, undo and
   redo, and saving before you leave the page.
 - `document/DocumentView.tsx`: the one renderer, for the preview, the sent page and print.
@@ -116,4 +119,4 @@ so two windows never overwrite each other.
 ## 10. Later
 
 Internal approval, a private client link, online acceptance, templates and a price book,
-converting to an invoice, and cleaning up replaced images.
+and converting to an invoice.

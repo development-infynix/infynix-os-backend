@@ -48,7 +48,15 @@ const fileKey = z.string().max(300).nullable();
 
 /** One type's fields; `data` keeps its shape so the editor and renderer stay simple. */
 const block = <T extends string, S extends z.ZodRawShape>(type: T, data: S) =>
-  z.object({ id, type: z.literal(type), hidden: z.boolean().default(false), data: z.object(data) });
+  z.object({
+    id,
+    type: z.literal(type),
+    hidden: z.boolean().default(false),
+    /** Its text size, in percent, and alignment; absent = as designed. */
+    scale: z.number().int().min(60).max(200).optional(),
+    align: z.enum(['left', 'center', 'right']).optional(),
+    data: z.object(data),
+  });
 
 export const blockSchema = z.discriminatedUnion('type', [
   block('hero', { eyebrow: text(120), heading: text(200), accent: text(200), subheading: text(500) }),
@@ -75,10 +83,78 @@ export const pageSchema = z.object({
 });
 export type ProposalPage = z.infer<typeof pageSchema>;
 
+const hex = z.string().regex(/^#[0-9a-f]{6}$/i);
+/** A colour, or the document's accent, or what reads best on the accent. */
+const colour = z.union([z.enum(['accent', 'onAccent']), hex]);
+const fontKey = z.enum(['figtree', 'montserrat', 'space-grotesk', 'oswald', 'playfair', 'lora', 'cormorant', 'caveat']);
+
+/** Where an element is on the page, in mm from its top left. */
+const placed = {
+  id,
+  x: z.number().min(-600).max(210),
+  y: z.number().min(-900).max(297),
+  w: z.number().min(0.2).max(600),
+  /** Text ignores it: text is as high as its words. */
+  h: z.number().min(0.2).max(900),
+  opacity: z.number().int().min(0).max(100),
+  locked: z.boolean(),
+  hidden: z.boolean(),
+};
+
+export const coverElementSchema = z.discriminatedUnion('type', [
+  z.object({
+    ...placed,
+    type: z.literal('text'),
+    /** Shows this part of the document instead of `text`, so the two can't disagree. */
+    field: z.enum(['title', 'customer', 'number', 'date', 'validUntil', 'company']).nullable(),
+    text: text(3000),
+    font: fontKey,
+    size: z.number().min(6).max(200),
+    bold: z.boolean(),
+    italic: z.boolean(),
+    uppercase: z.boolean(),
+    align: z.enum(['left', 'center', 'right']),
+    color: colour,
+    lineHeight: z.number().min(0.8).max(3),
+    /** Between letters, in em. */
+    spacing: z.number().min(-0.1).max(1),
+  }),
+  z.object({
+    ...placed,
+    type: z.literal('image'),
+    /** `logo` is always the company's current logo. */
+    source: z.enum(['logo', 'media']),
+    key: fileKey,
+    fit: z.enum(['cover', 'contain']),
+    radius: z.number().min(0).max(150),
+  }),
+  z.object({ ...placed, type: z.literal('shape'), shape: z.enum(['rect', 'ellipse']), color: colour, radius: z.number().min(0).max(150) }),
+]);
+export type CoverElement = z.infer<typeof coverElementSchema>;
+
+export const canvasSchema = z.object({
+  background: z.object({
+    color: colour,
+    key: fileKey,
+    /** Over the image, so text on it can be read. */
+    overlay: colour,
+    overlayOpacity: z.number().int().min(0).max(100),
+    /** From nothing at the top to full at the bottom. */
+    overlayFade: z.boolean(),
+  }),
+  /** Back to front. */
+  elements: z.array(coverElementSchema).max(60, 'A cover has at most 60 blocks.'),
+});
+export type CoverCanvas = z.infer<typeof canvasSchema>;
+
 export const designSchema = z.object({
-  accent: z.string().regex(/^#[0-9a-f]{6}$/i).default('#017c5f'),
+  accent: hex.default('#017c5f'),
+  /** The Content pages' font. */
+  font: fontKey.optional(),
   /** A cover page before the others, with the title and the customer. */
   cover: z.boolean().default(true),
+  /** The cover's elements. Absent on versions sent before it existed: they use `tagline` and `coverKey`. */
+  canvas: canvasSchema.optional(),
   tagline: text(300).default(''),
   coverKey: fileKey.default(null),
 });
@@ -105,6 +181,11 @@ export function fileKeys(doc: { pages: ProposalPage[]; design: ProposalDesign })
   const keys = doc.pages.flatMap((page) =>
     page.blocks.flatMap((b) => (b.type === 'image' && b.data.key ? [b.data.key] : [])),
   );
-  if (doc.design.coverKey) keys.push(doc.design.coverKey);
+  const { coverKey, canvas } = doc.design;
+  if (coverKey) keys.push(coverKey);
+  if (canvas?.background.key) keys.push(canvas.background.key);
+  for (const element of canvas?.elements ?? []) {
+    if (element.type === 'image' && element.source === 'media' && element.key) keys.push(element.key);
+  }
   return [...new Set(keys)];
 }

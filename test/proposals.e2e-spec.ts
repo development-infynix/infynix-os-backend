@@ -15,6 +15,7 @@ import {
   proposalNumbers, proposalVersions, tenants, users,
 } from '../src/db/schema.js';
 import { TenantDb } from '../src/db/tenant-db.js';
+import { MediaRepository } from '../src/media/media.repository.js';
 import type { SaveProposal } from '../src/proposals/document.schema.js';
 import { ProposalsRepository } from '../src/proposals/proposals.repository.js';
 import { ProposalsService } from '../src/proposals/proposals.service.js';
@@ -27,7 +28,7 @@ describe('Proposals & quotes', { timeout: 30_000 }, () => {
   const db = drizzle({ client: pool });
   const access = { keysFor: async () => ['clients', 'companies'] } as unknown as AccessService;
   const disk = { signedUrl: async (key: string) => `signed:${key}` };
-  const service = new ProposalsService(new TenantDb(db), new ProposalsRepository(), access, disk as never);
+  const service = new ProposalsService(new TenantDb(db), new ProposalsRepository(), access, new MediaRepository(), disk as never);
   const tag = randomUUID().slice(0, 8);
   let owner: Actor, staff: Actor, other: Actor, stranger: Actor;
   let clientId: string, dealId: string, staffDealId: string;

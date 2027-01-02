@@ -29,14 +29,18 @@ import {
   ListProposalsQuery,
   ProposalStatusDto,
 } from './dto/proposals.dto.js';
-import { MAX_IMAGE_BYTES, proposalImageStorage } from './proposal-files.js';
+import { mediaStorage, MAX_MEDIA_BYTES } from '../media/media-files.js';
+import { MediaService } from '../media/media.service.js';
 import { ProposalsPolicy } from './proposals.policy.js';
 import { ProposalsService } from './proposals.service.js';
 
 /** Quotes and proposals (docs/proposals-module.md §7). */
 @Controller()
 export class ProposalsController {
-  constructor(private readonly proposals: ProposalsService) {}
+  constructor(
+    private readonly proposals: ProposalsService,
+    private readonly media: MediaService,
+  ) {}
 
   @Get('proposals')
   @Can(ProposalsPolicy, 'use')
@@ -69,13 +73,13 @@ export class ProposalsController {
     return this.proposals.create(actor, dto);
   }
 
-  /** Multipart field `file`: PNG, JPEG or WebP, at most 4 MB. */
+  /** The editor's upload before Media; kept so a page opened before an update still works. Use POST /media. */
   @Post('proposals/images')
   @Can(ProposalsPolicy, 'create')
-  @UseInterceptors(FileInterceptor('file', { storage: proposalImageStorage, limits: { fileSize: MAX_IMAGE_BYTES, files: 1 } }))
-  upload(@UploadedFile() file: StoredUpload | undefined) {
+  @UseInterceptors(FileInterceptor('file', { storage: mediaStorage, limits: { fileSize: MAX_MEDIA_BYTES, files: 1 } }))
+  upload(@CurrentActor() actor: Actor, @UploadedFile() file: StoredUpload | undefined) {
     if (!file) throw new BadRequestException('Choose an image to upload.');
-    return this.proposals.uploaded(file.key);
+    return this.media.add(actor, { file, folder: 'proposals' });
   }
 
   @Get('proposals/:id')

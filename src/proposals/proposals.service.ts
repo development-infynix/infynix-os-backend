@@ -3,14 +3,16 @@ import { InjectDisk, StorageDisk } from '@nestjs/storage';
 import { AccessService } from '../access/access.service.js';
 import type { ProposalStatus } from '../db/schema.js';
 import { TenantDb, type TenantTx } from '../db/tenant-db.js';
+import { MediaRepository } from '../media/media.repository.js';
 import { INDIAN_STATES } from '../organisation/organisation.rules.js';
 import { taxDetails } from '../organisation/tax-details.js';
 import { FILES_DISK } from '../storage/storage.options.js';
 import type { Actor } from '../tenancy/tenancy.types.js';
+import { starterCanvas, withCanvas } from './cover-canvas.js';
 import { fileKeys, type ProposalBuyer, type SaveProposal } from './document.schema.js';
 import type { CreateProposalDto, ListProposalsQuery } from './dto/proposals.dto.js';
 import { priceDocument, taxModeFor, totalFits, type DocumentTotals } from './pricing.js';
-import { canMove, fallbackPrefix, filePrefix } from './proposal.rules.js';
+import { canMove, fallbackPrefix } from './proposal.rules.js';
 import {
   type BrandRow,
   type Customer,
@@ -43,6 +45,7 @@ export class ProposalsService {
     private readonly tenantDb: TenantDb,
     private readonly proposals: ProposalsRepository,
     private readonly access: AccessService,
+    private readonly media: MediaRepository,
     @InjectDisk(FILES_DISK) private readonly files: StorageDisk,
   ) {}
 
@@ -112,7 +115,7 @@ export class ProposalsService {
           buyer,
           items: [],
           pages: dto.kind === 'proposal' ? starterPages(customer.name) : [],
-          design: DEFAULT_DESIGN,
+          design: dto.kind === 'proposal' ? { ...DEFAULT_DESIGN, canvas: starterCanvas() } : DEFAULT_DESIGN,
           notes: '',
           terms: '',
           validUntil: plusDays(todayInIndia(), VALID_DAYS),
@@ -145,15 +148,17 @@ export class ProposalsService {
       ...input,
       buyer: { ...input.buyer, gstin: tax.gstin ?? '', stateCode: tax.stateCode ?? '' },
     };
-    const prefix = filePrefix(actor.tenant.id);
-    if (fileKeys(body).some((key) => !key.startsWith(prefix) || key.includes('..'))) {
-      throw new BadRequestException('One of the images isn’t yours. Upload it again.');
-    }
     return this.tenantDb.run(actor.tenant.id, async (tx) => {
       const row = await this.findOrFail(tx, actor, id, true);
       this.assertEditable(row);
       if (row.revision !== body.revision) throw this.moved();
       this.assertImages(row.images, body.sealId, body.signatureId);
+      // Only images new to the document are looked up, so most saves cost nothing more.
+      const had = new Set(fileKeys(row));
+      const added = fileKeys(body).filter((key) => !had.has(key));
+      if (added.length && !(await this.media.usable(tx, added))) {
+        throw new BadRequestException('One of the images isn’t in your Media. Upload it again.');
+      }
       const totals = this.price(body, this.brandOf(actor, row));
       const saved = await this.proposals.save(tx, id, body, totals, actor.user.id);
       if (!saved) throw this.moved();
@@ -236,10 +241,6 @@ export class ProposalsService {
     });
   }
 
-  async uploaded(key: string) {
-    return { key, url: await this.link(key) };
-  }
-
   /* ── Helpers ───────────────────────────────────────────────────────── */
 
   private async customerKinds(actor: Actor): Promise<Customer['kind'][]> {
@@ -250,6 +251,7 @@ export class ProposalsService {
   private async findOrFail(tx: TenantTx, actor: Actor, id: string, lock = false): Promise<ProposalRow> {
     const row = await this.proposals.find(tx, id, scopeOf(actor), lock);
     if (!row) throw new NotFoundException(NOT_FOUND);
+    if (row.kind === 'proposal' && row.storedStatus === 'draft') row.design = withCanvas(row.design, row.title);
     return row;
   }
 
