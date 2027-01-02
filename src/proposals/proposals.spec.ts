@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
 import { gstinCheckChar } from '../organisation/organisation.rules.js';
 import { taxDetails } from '../organisation/tax-details.js';
+import { starterCanvas, withCanvas } from './cover-canvas.js';
 import { fileKeys, saveSchema } from './document.schema.js';
 import { priceDocument, taxModeFor, totalFits, type PricedItem } from './pricing.js';
 import { canMove, fallbackPrefix } from './proposal.rules.js';
@@ -87,6 +88,26 @@ describe('document rules', () => {
   it('finds every file a document points at, once', () => {
     const image = (key: string | null) => ({ id: 'b', type: 'image' as const, hidden: false, data: { key, caption: '', heightMm: 80, fit: 'cover' as const } });
     expect(fileKeys({ design: { ...DEFAULT_DESIGN, coverKey: 'c' }, pages: [{ id: 'p', title: '', hidden: false, blocks: [image('a'), image('a'), image(null)] }] })).toEqual(['a', 'c']);
+  });
+
+  it('accepts the starter cover, and refuses a cover it can’t draw', () => {
+    const save = (canvas: unknown) => saveSchema.safeParse({ ...body, design: { ...DEFAULT_DESIGN, canvas } }).success;
+    const cover = starterCanvas();
+    const [shape, , words] = cover.elements;
+    expect(save(cover)).toBe(true);
+    expect(save({ ...cover, elements: [] })).toBe(true);
+    expect(save({ ...cover, elements: [{ ...words, font: 'papyrus' }] })).toBe(false);
+    expect(save({ ...cover, elements: [{ ...words, size: 2 }] })).toBe(false);
+    expect(save({ ...cover, elements: [{ ...shape, color: 'url(x)' }] })).toBe(false);
+    expect(save({ ...cover, elements: Array.from({ length: 61 }, () => shape) })).toBe(false);
+  });
+
+  it('opens an older cover as elements, keeping its words and image, and leaves a canvas alone', () => {
+    const made = withCanvas({ ...DEFAULT_DESIGN, tagline: 'For the new shop', coverKey: 'c' }, 'Website');
+    expect(saveSchema.safeParse({ ...body, design: made }).success).toBe(true);
+    expect(fileKeys({ design: made, pages: [] })).toEqual(['c']);
+    expect(made.canvas!.elements.some((e) => e.type === 'text' && e.text === 'For the new shop')).toBe(true);
+    expect(withCanvas(made, 'Website')).toBe(made);
   });
 
   it('allows only the agreed status changes', () => {

@@ -16,6 +16,7 @@ import { allowedOrigins } from './config/origins.js';
 import { pgPoolConfig } from './db/pg-config.js';
 import { RequestContextInterceptor } from './db/request-context.interceptor.js';
 import { HealthController } from './health/health.controller.js';
+import { MediaModule } from './media/media.module.js';
 import { MembersModule } from './members/members.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { ReportsModule } from './reports/reports.module.js';
@@ -67,6 +68,7 @@ import { UsersModule } from './users/users.module.js';
     TenancyModule,
     AccessModule,
     MembersModule,
+    MediaModule,
     ReportsModule,
     OrganisationModule,
     CalendarModule,

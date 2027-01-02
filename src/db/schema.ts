@@ -1353,6 +1353,53 @@ export const organisationImages = pgTable.withRLS(
   ],
 );
 
+/* ── Media (docs/cover-studio-and-media-plan.md §4) ─────────────────────────── */
+
+export const MEDIA_FOLDERS = ['proposals', 'quotes', 'organisation'] as const;
+export type MediaFolder = (typeof MEDIA_FOLDERS)[number];
+
+/** What a file is. Seals and signatures are listed here, but are only ever used through Organisation. */
+export const MEDIA_KINDS = ['image', 'logo', 'seal', 'signature'] as const;
+export type MediaKind = (typeof MEDIA_KINDS)[number];
+
+/**
+ * Every image the company has uploaded, whichever module it came from. `folder`
+ * is a label, not part of the file's key, so files can move between folders
+ * without breaking what uses them. Triggers keep the Organisation folder in
+ * step with the logo, seals and signatures. Removing a file archives it: the
+ * documents that use it still show it.
+ */
+export const mediaFiles = pgTable.withRLS(
+  'media_files',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references((): AnyPgColumn => tenants.id, { onDelete: 'cascade' }),
+    folder: text().$type<MediaFolder>().notNull(),
+    kind: text().$type<MediaKind>().notNull().default('image'),
+    name: text().notNull(),
+    fileKey: text('file_key').notNull(),
+    /** A small copy for lists; null shows the file itself. */
+    thumbKey: text('thumb_key'),
+    /** Null for files uploaded before this table existed. */
+    size: integer(),
+    contentType: text('content_type').notNull(),
+    width: integer(),
+    height: integer(),
+    uploadedBy: uuid('uploaded_by').references((): AnyPgColumn => users.id, { onDelete: 'set null' }),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    archivedAt: timestamptz('archived_at'),
+  },
+  (t) => [
+    uniqueIndex('media_files_tenant_key_key').on(t.tenantId, t.fileKey),
+    index('media_files_tenant_created_idx').on(t.tenantId, t.createdAt, t.id),
+    check('media_files_folder', sql.raw(`folder IN (${MEDIA_FOLDERS.map((f) => `'${f}'`).join(', ')})`)),
+    check('media_files_kind', sql.raw(`kind IN (${MEDIA_KINDS.map((k) => `'${k}'`).join(', ')})`)),
+    tenantIsolation(t.tenantId),
+  ],
+);
+
 /* ── Payments (docs/payments-module.md) ─────────────────────────────────────── */
 
 export const PAYMENT_METHODS = ['upi', 'bank_transfer', 'cash', 'card', 'net_banking'] as const;

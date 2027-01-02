@@ -19,6 +19,3 @@ export function fallbackPrefix(companyName: string): string {
   const prefix = (words.length > 1 ? words.map((w) => w[0]).join('') : (words[0] ?? '').slice(0, 3)).slice(0, 6);
   return prefix.length >= 2 ? prefix : 'DOC';
 }
-
-/** Where a company's uploaded document images live: the only keys a document may point at. */
-export const filePrefix = (tenantId: string) => `tenants/${tenantId}/proposals/`;
