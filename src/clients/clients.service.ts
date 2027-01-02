@@ -8,6 +8,7 @@ import type { ClientImportRow } from '../db/schema.js';
 import { isUniqueViolation } from '../db/errors.js';
 import type { TenantTx } from '../db/tenant-db.js';
 import { TenantDb } from '../db/tenant-db.js';
+import { taxDetails } from '../organisation/tax-details.js';
 import type { Actor } from '../tenancy/tenancy.types.js';
 import { ClientImportsRepository } from './client-imports.repository.js';
 import {
@@ -74,6 +75,7 @@ export class ClientsService {
     const email = normalizeContact(dto.email);
     const phone = normalizeContact(dto.phone);
     assertContact(email, phone);
+    const tax = taxDetails(dto);
     try {
       return await this.tenantDb.run(actor.tenant.id, async (tx) => {
         const duplicate = await this.clients.findDuplicate(tx, actor.tenant.id, { email, phone });
@@ -83,6 +85,7 @@ export class ClientsService {
           name: dto.name,
           email,
           phone,
+          ...tax,
           customDetails: { ...dto.customDetails },
         });
       });
@@ -110,6 +113,7 @@ export class ClientsService {
         return (await this.clients.update(tx, id, {
           email,
           phone,
+          ...taxDetails(dto, target),
           ...(dto.name === undefined ? {} : { name: dto.name }),
           ...(dto.customDetails === undefined
             ? {}

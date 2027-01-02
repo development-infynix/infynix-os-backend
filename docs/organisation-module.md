@@ -65,6 +65,7 @@ the defaults.
   - An SVG is read back once stored. It's refused, and its file deleted, if it contains any of these: `<script>`, `<foreignObject>`, `iframe`/`embed`/`object`, `DOCTYPE`/`ENTITY`, `on…=` event handlers, `javascript:`, links to other sites in `href`/`src`/`url()`, or `@import`.
   - The app only shows logos in `<img>`, where scripts never run. Signed links download the file rather than display it.
 - **Replace and remove:** the new key is saved first, then the old file is deleted. A failed delete is only logged.
+- **Replacing or removing it** deletes the old file, unless a sent quote or proposal printed it ([proposals-module.md](proposals-module.md) §5).
 - **Links:** the API returns `logo.url`, a 15-minute signed link, with the name, size and content type.
 - **Upload timing:** the logo uploads as soon as it's chosen, separately from Save.
 

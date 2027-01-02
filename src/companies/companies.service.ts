@@ -2,6 +2,7 @@ import { ConflictException, Injectable, NotFoundException } from '@nestjs/common
 import { isUniqueViolation } from '../db/errors.js';
 import type { TenantTx } from '../db/tenant-db.js';
 import { TenantDb } from '../db/tenant-db.js';
+import { taxDetails } from '../organisation/tax-details.js';
 import type { Actor } from '../tenancy/tenancy.types.js';
 import { normalizeContact } from '../clients/clients.service.js';
 import {
@@ -83,6 +84,7 @@ export class CompaniesService {
       website: normalizeContact(dto.website),
       email: normalizeContact(dto.email),
       phone: normalizeContact(dto.phone),
+      ...taxDetails(dto),
       customDetails: { ...dto.customDetails },
       createdBy: actor.user.id,
     };
@@ -106,6 +108,7 @@ export class CompaniesService {
         if (duplicate) throw new ConflictException(companyDuplicateMessage(duplicate));
         return (await this.companies.update(tx, id, {
           ...keys,
+          ...taxDetails(dto, target),
           ...(dto.name === undefined ? {} : { name: dto.name }),
           ...(dto.contactName === undefined ? {} : { contactName: dto.contactName }),
           ...(dto.customDetails === undefined ? {} : { customDetails: { ...dto.customDetails } }),

@@ -58,6 +58,8 @@ const stage = (overrides: Partial<CrmStage> = {}): CrmStage => ({
 });
 
 const client = (overrides: Partial<Client> = {}): Client => ({
+  gstin: null,
+  stateCode: null,
   id: 'c1',
   tenantId: 't1',
   name: 'Acme',
@@ -714,6 +716,8 @@ describe('CrmService', () => {
   /* ── Companies pipelines (docs/pipeline-module.md Part 7) ──────────────────── */
 
   const company = (overrides: Partial<Company> = {}): Company => ({
+  gstin: null,
+  stateCode: null,
     id: 'co1',
     tenantId: 't1',
     name: 'Acme Ltd',

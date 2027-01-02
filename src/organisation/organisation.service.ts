@@ -7,7 +7,7 @@ import { FILES_DISK } from '../storage/storage.options.js';
 import { TenantsRepository } from '../tenancy/tenants.repository.js';
 import type { Actor } from '../tenancy/tenancy.types.js';
 import type { UpdateOrganisationDto } from './dto/organisation.dto.js';
-import { OrganisationRepository, type OrganisationImageRow, type OrganisationRow } from './organisation.repository.js';
+import { OrganisationRepository, type OrganisationImageRow, type OrganisationLogo, type OrganisationRow } from './organisation.repository.js';
 import { MAX_ORGANISATION_IMAGES_PER_KIND, SVG } from './organisation-files.js';
 import { DEFAULT_STATE_CODE, gstinProblem, INDIAN_STATES, PIN_CODE, prefixProblem, svgProblem } from './organisation.rules.js';
 
@@ -198,25 +198,26 @@ export class OrganisationService {
         throw new BadRequestException(problem);
       }
     }
-    const { row, previousKey, images } = await this.tenantDb.run(actor.tenant.id, async (tx) => ({
-      ...(await this.organisation.setLogo(tx, actor.tenant.id, actor.user.id, {
-        key: file.key,
-        name,
-        size: file.size,
-        contentType: file.contentType,
-      })),
-      images: await this.organisation.listImages(tx),
-    }));
-    if (previousKey && previousKey !== file.key) this.deleteStoredFile(previousKey);
-    return this.toPublic(actor.tenant.name, row, images);
+    return this.replaceLogo(actor, {
+      key: file.key,
+      name,
+      size: file.size,
+      contentType: file.contentType,
+    });
   }
 
-  async removeLogo(actor: Actor): Promise<PublicOrganisation> {
-    const { row, previousKey, images } = await this.tenantDb.run(actor.tenant.id, async (tx) => ({
-      ...(await this.organisation.setLogo(tx, actor.tenant.id, actor.user.id, null)),
-      images: await this.organisation.listImages(tx),
-    }));
-    if (previousKey) this.deleteStoredFile(previousKey);
+  removeLogo(actor: Actor): Promise<PublicOrganisation> {
+    return this.replaceLogo(actor, null);
+  }
+
+  /** Saves the new logo (or none) and deletes the old file, unless a sent quote or proposal printed it. */
+  private async replaceLogo(actor: Actor, logo: OrganisationLogo | null): Promise<PublicOrganisation> {
+    const { row, previousKey, keep, images } = await this.tenantDb.run(actor.tenant.id, async (tx) => {
+      const saved = await this.organisation.setLogo(tx, actor.tenant.id, actor.user.id, logo);
+      const keep = saved.previousKey !== null && (await this.organisation.logoPrinted(tx, saved.previousKey));
+      return { ...saved, keep, images: await this.organisation.listImages(tx) };
+    });
+    if (previousKey && previousKey !== logo?.key && !keep) this.deleteStoredFile(previousKey);
     return this.toPublic(actor.tenant.name, row, images);
   }
 

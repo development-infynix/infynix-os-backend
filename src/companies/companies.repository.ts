@@ -15,6 +15,8 @@ export interface Company {
   /** The contact person; `phone` is their number. */
   contactName: string;
   phone: string | null;
+  gstin: string | null;
+  stateCode: string | null;
   /** The import that created it; null when added by hand. */
   importId: string | null;
   customDetails: Record<string, unknown>;
@@ -39,6 +41,8 @@ export interface CreateCompanyData {
   website: string | null;
   email: string | null;
   phone: string | null;
+  gstin?: string | null;
+  stateCode?: string | null;
   customDetails: Record<string, unknown>;
   createdBy?: string | null;
 }
@@ -49,6 +53,8 @@ export interface UpdateCompanyData {
   website?: string | null;
   email?: string | null;
   phone?: string | null;
+  gstin?: string | null;
+  stateCode?: string | null;
   customDetails?: Record<string, unknown>;
 }
 
@@ -78,6 +84,8 @@ export const companyColumns = {
   email: companies.email,
   contactName: companies.contactName,
   phone: companies.phone,
+  gstin: companies.gstin,
+  stateCode: companies.stateCode,
   importId: companies.importId,
   customDetails: companies.customDetails,
   createdAt: companies.createdAt,

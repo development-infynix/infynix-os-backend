@@ -1,14 +1,42 @@
 # Proposals & quotes plan (multitenant)
 
-> **Status: planned, not built** (30 Dec 2026). This is the design for porting the
+> **Status: v1 built 2 Jan 2027.** What was built is in [proposals-module.md](proposals-module.md),
+> which overrides this page: §4–§9 below differ in places (content is JSON on one row, with no page or
+> line-item tables). The "Later" parts are still only planned. This is the design for porting the
 > `agency_os` proposals slice into infynix-os: one company per tenant, Postgres RLS
 > through `TenantDb`, roles owner / manager / staff, menu grants, and the frontend
 > design system in `frontend/DESIGN.md`.
 >
-> **Updated 30 Dec 2026 after discussion.** §0 records what's agreed so far and what's
-> still open; it overrides the sections below wherever they differ.
+> **Updated 30 Dec 2026 and 2 Jan 2027 after discussion.** §0 records what's agreed and
+> what's still open; it overrides the sections below wherever they differ. The feature-by-feature
+> comparison with Agency OS is in [proposal-document-studio-gap.md](proposal-document-studio-gap.md).
 
-## 0. Agreed so far (30 Dec 2026)
+## 0. Agreed so far (updated 2 Jan 2027)
+
+### Menu
+- One new sidebar menu, **Proposals & Quotes** (key `proposals`, route `/proposals`), right
+  after Pipeline. `sort_order` 22 puts it between `crm` (20) and `reports` (25).
+- It opens the list of both kinds. A proposal opens the studio; a quote opens the quote form.
+  Neither is a menu of its own.
+- A deal in Pipeline lists its own quotes and proposals, and can start a new one.
+- Invoices stays a separate menu (still a placeholder).
+
+### Decisions (2 Jan 2027)
+1. **Won stays manual.** Accepting a proposal or quote only writes to the linked deal's
+   history. It never changes the deal's status, and an open follow-up never blocks it
+   ([crm-statuses.md](crm-statuses.md)).
+2. **Money is rupees in `numeric(12,2)`**, as in Payments, not integer paise.
+3. **Visibility.** The Owner sees everything. Managers and Staff see only the documents they
+   own or are assigned.
+4. **Number format `INF-2026-0007`:** the organisation's prefix, the year the Indian
+   financial year starts (April to March, IST), then a counter that restarts each 1 April.
+   February 2027 is still `2026`. Invoices use the same style later.
+5. **INR only** in v1.
+6. **The buyer's GSTIN and state are saved on the Client or Company** (new optional fields)
+   and pre-fill the document, which keeps its own copy.
+7. **Blocks are validated with Zod in the backend too**, through Nest's
+   `StandardSchemaValidationPipe`. The backend needs `zod` added. Other DTOs stay on
+   class-validator.
 
 ### Main features (v1)
 1. **List** — all proposals and quotes in one place; search, status filters, total value.
@@ -39,6 +67,15 @@
   edit, hide. **No free-drag canvas:** the `layoutMode: free` below is dropped.
 - Pricing blocks in a proposal show the same kind of line items a quote has.
 
+### The studio (proposal editor)
+- Three panels: **Content** (pages and blocks: add, edit, reorder, duplicate, hide, delete),
+  **Pricing** (line items) and **Design** (accent colour, cover, logo, seal and signature).
+- Drafts save automatically, with undo and redo.
+- A new proposal starts from ready-made pages: intro, scope, timeline, pricing, closing.
+- A page that overflows A4 shows a warning and blocks printing until it's fixed.
+- Sending freezes a version, so later edits can't change what the client received.
+- v1 has the 13 block types listed in §9; the other Agency OS types can come later.
+
 ### Mobile (as good as the other screens)
 - The list is a table on desktop and cards on mobile, like other modules.
 - The quote form uses ordinary fields; line items become cards on mobile.
@@ -58,24 +95,11 @@
 - The **client's** acceptance signature is separate, and comes later.
 
 ### Still open (to discuss)
-- **Won.** Our rule (crm-statuses.md) is that Won is set by hand only. Should acceptance
-  only log in the deal's history? And a client's acceptance must never be blocked by an
-  open follow-up.
-- **Money format.** Payments uses `numeric(12,2)` rupees; §2.4 below uses integer paise.
-  Pick one for the whole app.
-- **Visibility.** Should Managers and Staff see only the proposals they own or are assigned,
-  with the Owner seeing all, as in other modules?
-- **Approval.** "Nobody approves their own work" leaves the Owner of a one-person company
-  stuck. Needs an exception (approval is "Later" anyway).
-- **Number format.** `INF-0007` (Organisation's example) or `INF-2026-0007` (§2.3). Both
-  should use one style, shared with invoices and receipts.
-- **Currency.** INR only for v1? §2.4 lists AED/USD/GBP/EUR/SAR.
-- **The buyer's GSTIN and state.** Clients and Companies don't store them. Ask on the quote,
-  or add them to those records?
-- **Block validation.** zod exists only in the frontend; the backend uses class-validator.
-- **Agency OS source.** It isn't on this machine. Rebuild from this doc, or give its
+- **Agency OS source.** It isn't on this machine. Rebuild from these docs, or give its
   location to port `pricing.ts`, the block schema and the tests.
-- **Rate limiting.** The app has none yet; it's needed before any public link (Later).
+- **Approval (Later).** "Nobody approves their own work" leaves the Owner of a one-person
+  company stuck. Needs an exception.
+- **Rate limiting (Later).** The app has none yet; it's needed before any public link.
 
 ## 1. What it does
 
@@ -98,20 +122,22 @@ in April.
    with a checksum. Never render a sent proposal from live page/line-item rows — Agency OS
    does that and a sent proposal can change under the client's feet.
 3. **Tenant-scoped numbering.** Agency OS uses a global `NumberSequence` key; here the
-   counter is `(tenant_id, year)` and the code is unique within a company, prefixed from
+   counter is `(tenant_id, year)`, where `year` is the financial year's start, and the code is unique within a company, prefixed from
    `organisationSettings.docPrefix` (`INF-2026-0007`). Allocate it in the same transaction
    as the proposal.
-4. **Money in integers.** Minor units, `qtyHundredths`, `discountBps`, `taxBps`; round each
-   step before the next so visible lines add up to the visible total. Currency defaults to
-   `INR`; tax mode comes from `organisationSettings.gstin`/`stateCode` (CGST/SGST/IGST can
-   follow in phase 2). `formatMoney` must support INR plus AED/USD/GBP/EUR/SAR.
+4. **Money in rupees.** `numeric(12,2)` for amounts, as in Payments; quantity, discount %
+   and GST % are numeric too. Compute without floating point and round each step to the paisa
+   before the next, so visible lines add up to the visible total. INR only. GST comes from
+   `organisationSettings.gstin`/`stateCode` and the buyer's state: same state splits into
+   CGST + SGST, another state is IGST. It's in v1.
 5. **Assets are keys, not URLs.** Store logo/cover file keys and the chosen seal/signature
    `organisation_images` ids in the snapshot;
    resolve 15-minute signed links at render time, as `OrganisationService` does. Agency OS
    stores URLs, which expire or go stale.
 6. **Acceptance has limited side effects in v1.** Record the signature, set `ACCEPTED`,
-   write the log/activity, and mark a linked deal `won`. Do **not** auto-create an invoice
-   or project yet — those pages are still placeholders in this app.
+   write the log, and add an entry to a linked deal's history. Do **not** change the deal's
+   status (Won is manual, §0) or auto-create an invoice. In v1 a person with access marks the
+   document accepted; the client's own online acceptance comes later.
 7. **PDF is a later decision.** v1 is a print-only route with `@media print` and the same
    renderer. If downloadable files are required, add a small render worker that saves a PDF
    key to `FILES_DISK`; do not duplicate the renderer.
@@ -135,7 +161,7 @@ in April.
 - `server/actions/public-proposal.ts`: anonymous read with IP rate limit, view marking,
   webhook/notification, signature capture with verbatim consent and hashed IP/UA.
 - `server/actions/proposal-status.ts`: acceptance atomically marks the client WON, creates
-  a project and a draft invoice. Only the first and last of those apply here (see §2.6).
+  a project and a draft invoice. None of those side effects apply here (see §2.6).
 
 ## 4. Data model (Drizzle, all in `src/db/schema.ts`)
 
@@ -146,9 +172,9 @@ and a hand-written migration with RLS, policy, GRANTs and composite FKs, followi
 ### `proposals`
 `id`, `tenantId`, `code`, `kind`, `title`, `clientId?`, `companyId?`, `dealId?`,
 `ownerId`, cover meta (`clientName`, `clientSubtitle`, `tagline`, `featuredBadge`,
-`preparedFor`, `website`, `accentColor`, `logoKey?`, `coverKey?`), `currency`,
-`taxMode`, `status`, `depositRequired`, `depositPctBps`, `valueOneOffMinor`,
-`valueRecurringMinor`, `valueTotalMinor`, `currentVersionNo`, `validUntil`, `sentAt`,
+`preparedFor`, `website`, `accentColor`, `logoKey?`, `coverKey?`), `buyerGstin?`,
+`buyerStateCode?`, `taxMode`, `status`, `depositRequired`, `depositPct`, `valueOneOff`,
+`valueRecurring`, `valueTotal`, `currentVersionNo`, `validUntil`, `sentAt`,
 `firstViewedAt`, `lastViewedAt`, `decidedAt`, `archivedAt`, timestamps.
 
 Constraints: unique `(tenant_id, code)`; composite FKs to `(tenants.id, clients.id)`,
@@ -161,15 +187,21 @@ timestamps. Composite FK to proposals. (No `layoutMode`: blocks always stack, §
 
 ### `proposal_line_items`
 `tenantId`, `proposalId`, `priceItemId?`, `name`, `description`, `groupLabel`,
-`qtyHundredths`, `unitPriceMinor`, `discountBps`, `taxBps`, `recurrence`, `position`.
+`qty`, `unitPrice`, `discountPct`, `taxPct`, `recurrence`, `position`.
 `groupLabel` joins items to `priceBox`/`pricingTable` blocks.
 
 ### `proposal_versions`
 `tenantId`, `proposalId`, `versionNo`, `label`, `snapshot jsonb`, `checksum`,
-`valueTotalMinor`, `pdfKey?`, `createdBy`, `createdAt`. Unique
+`valueTotal`, `pdfKey?`, `createdBy`, `createdAt`. Unique
 `(tenant_id, proposal_id, version_no)`. Snapshot is never edited.
 
+### `clients` and `companies`
+Two new optional columns on each: `gstin` and `state_code` (two digits, as in
+`organisation_settings`). They pre-fill a new document's buyer fields.
+
 ### Workflow tables
+v1 needs only `proposal_logs` and `proposal_number_sequences`; the rest are Later.
+
 - `proposal_approvals`: version, requester, approver?, status (`pending | approved |
   rejected`), request/decision notes, timestamps. Unique pending request per proposal.
 - `proposal_share_links`: token hash + prefix, recipient email, passcode hash?,
@@ -191,14 +223,19 @@ and [userauth.md](userauth.md).
 
 | | Owner | Manager | Staff |
 |---|---|---|---|
-| Use Proposals menu | always | with `proposals` grant | with `proposals` grant |
+| Use Proposals & Quotes menu | always | with `proposals` grant | with `proposals` grant |
 | Create / edit / duplicate | yes | `proposals.create` | `proposals.create` |
 | Request internal approval | yes | yes | yes |
 | Approve (not own work) | yes | `proposals.approve` | no |
-| Send share link | yes | `proposals.send` | no |
+| Send (share link: Later) | yes | `proposals.send` | no |
 | Archive | yes | `proposals.archive` | no |
 | Record acceptance | yes | with link token | no |
 | Manage templates / price book | yes | `proposals.templates` | no |
+
+v1 uses the menu, `proposals.create`, `proposals.send` and `proposals.archive`. Approval, link
+acceptance and templates are Later; in v1 `proposals.send` also covers marking a document
+accepted, declined or expired. A permission never widens visibility: Managers and Staff
+act only on documents they own or are assigned (§0), following the CRM's `DealScope`.
 
 New `access_items` (menu + actions) seeded by migration; add defaults to
 `DEFAULT_ROLE_ACTIONS` in `src/access/permissions.ts` and backfill existing companies.
@@ -207,14 +244,18 @@ New `access_items` (menu + actions) seeded by migration; add defaults to
 ## 6. Rules
 
 ### Statuses and transitions
+**v1:** `draft → sent → accepted | declined | expired`, plus `archived`. With no client link
+yet, a person marks these by hand. The full machine below adds the Later steps.
+
 `draft → in_review → approved → sent → viewed → accepted | declined | expired | archived`.
 `accepted` can only be archived; `archived` is terminal; `declined`/`expired` can return to
 `draft`. Transitions are checked in a pure, tested `proposal-transitions.ts`, and the role
 gate is applied in the service for acceptance/archive/approval.
 
 ### Pricing
-Port `pricing.ts` unchanged in arithmetic. Validate item counts (1–200), text lengths
-(1–5000), qty > 0, bps ranges 0–10000, group names ≤ 100 chars. Recompute cached totals on
+Follow `pricing.ts` for the rules, with rupee decimals instead of integer paise, and add the
+GST split (§2.4). Validate item counts (1–200), text lengths
+(1–5000), qty > 0, percentages 0–100, group names ≤ 100 chars. Recompute cached totals on
 every item write and run `auditPricingGroups` on every edit; surface orphan/double/empty
 warnings in the editor, not just at export.
 
@@ -245,9 +286,8 @@ exists yet.
 ### Acceptance
 Require signer name (2+ chars), email, title, optional signature; store the exact consent
 sentence. In one tenant transaction: insert acceptance, set proposal `accepted`/`decidedAt`,
-write a log, and if `dealId` is linked and the deal is open, move it to `won` using the same
-guards as `CrmService.setStatus` (an open follow-up blocks; a closed deal must be reopened
-first). A second acceptance returns 409. Revoke/expiry/token errors return 400 or 404;
+write a log, and if `dealId` is linked, add an entry to the deal's history. The deal's status
+never changes, and an open follow-up or a closed deal never blocks the client. A second acceptance returns 409. Revoke/expiry/token errors return 400 or 404;
 do not leak which proposals exist.
 
 ## 7. API
@@ -263,7 +303,7 @@ PATCH  /proposals/:id/status              validated transition
 POST   /proposals/:id/approvals           request review
 PATCH  /proposals/approvals/:id           approve/reject
 POST   /proposals/:id/pages               add page from preset
-PATCH  /proposals/:id/pages/:pageId       save blocks + layoutMode
+PATCH  /proposals/:id/pages/:pageId       save blocks
 PATCH  /proposals/:id/line-items          bulk add/update/remove
 POST   /proposals/:id/share-links         create link, status -> sent
 GET    /proposals/:id/analytics           views and dwell
@@ -273,7 +313,7 @@ POST   /public/proposals/:token/accept
 GET    /public/proposals/:token/pdf       print/PDF route
 ```
 DTOs with `class-validator`; the global `ValidationPipe` already whitelists and rejects
-unknown fields. `@Can(ProposalsPolicy, key)` on every route, `@CurrentActor()` for tenant
+unknown fields. Page blocks are the exception: they use a Zod schema (§0). `@Can(ProposalsPolicy, key)` on every route, `@CurrentActor()` for tenant
 and user.
 
 ## 8. Backend layout
@@ -306,18 +346,19 @@ src/proposals/
   hero, richText, bulletList, cardGrid, steps, keyValueTable, callout, priceBox,
   pricingTable, bankDetails, image, divider, closingStatement; add the rest later.
 - Routes: `src/routes/_authed/proposals.tsx` (guarded by `requireAccess(..., 'proposals')`)
-  and a public route for `/p/$token`. Add `proposals` to `Sidebar.tsx` `NavPath`/`MAIN_NAV`.
+  and, later, a public route for `/p/$token`. Add Proposals & Quotes to `Sidebar.tsx`
+  `NavPath`/`MAIN_NAV` after Pipeline, and to `TITLES` in `AppLayout.tsx`.
 
 ## 10. Integration with existing modules
 
 - **Clients / Companies** — proposal references them by `(tenant_id, id)`; cover fields
   pre-fill from the chosen record. Use the existing selection dialogs.
-- **CRM** — a proposal may reference a deal. Acceptance moves that deal to `won`; no
-  separate `leadStage` as Agency OS has.
+- **CRM** — a proposal may reference a deal, and the deal lists its documents. Acceptance
+  only adds to the deal's history; Won stays manual. No separate `leadStage` as Agency OS has.
 - **Organisation** — name, logo, docPrefix, GSTIN/state feed the cover and tax line;
   seals and signatures are picked from `organisation_images` (§0).
 - **Payments** — deposit fields and accepted proposals can seed payment rules later.
-- **Invoices / Projects / Media** — placeholders; no writes in v1.
+- **Invoices / Media** — placeholders; no writes in v1. There is no Projects module.
 
 ## 11. Deliberately not ported (yet)
 
@@ -327,20 +368,29 @@ certificate PDF, price book packages, and automatic invoice/project creation.
 
 ## 12. Build order
 
-> To be redone once §0's open points are settled: v1 is the "Main features" list in §0;
-> steps 3–5 below are mostly "Later".
+Quotes come first: they settle pricing, GST, numbering and printing, which the studio reuses.
 
-1. Schema, migration, access items, module skeleton, list/create/detail.
-2. Block union + presets, snapshot builder, editor autosave, pricing and group audit.
-3. Versions/checksum, approvals, share links, public read, view tracking, print/PDF.
-4. E-signature, acceptance, atomic deal `won`, logs/activity.
-5. Templates, price book, AI drafting/RFP import, comments, webhooks, invoices/projects.
+**v1**
+1. **Foundation:** schema, migration, permissions, the menu, numbering, buyer GSTIN/state on
+   Clients and Companies, and the list.
+2. **Quotes:** pricing and GST maths with tests, the quote form, the A4 print layout.
+3. **Status and history:** send (freezes a version), accept/decline/expire, logs, and the link
+   to deals.
+4. **Studio:** block schema and the 13 blocks, starter pages, the three panels, autosave,
+   undo/redo, live preview, overflow check, mobile layout.
+
+**Later**
+5. Templates and a price book; internal approval.
+6. Client link, view tracking, online acceptance with a signature (needs rate limiting).
+7. Converting to an invoice or a payment rule; AI drafting.
 
 ## 13. Verification
 
 - Unit tests: pricing arithmetic and group audit, transitions, snapshot checksum, block
   validation, token hashing and expiry. Port Agency OS's `pricing.test.ts`,
   `proposal-transitions.test.ts` and `approval-rules.test.ts` where they apply.
-- E2E: create → edit → approve → share → view → accept; verify tenant A cannot read tenant
-  B's proposal by id or token; verify a sent link still renders v1 after live edits.
+- E2E (v1): create → edit → send → accept; tenant A cannot read tenant B's documents; Staff
+  cannot open someone else's; a sent document still renders its frozen version after edits;
+  acceptance leaves the deal's status alone, even with an open follow-up.
+- E2E (Later): approve → share → view → accept by token, including cross-tenant tokens.
 - Checks: `pnpm tsc --noEmit`, lint, `pnpm test`, and a manual print preview at A4.

@@ -286,6 +286,9 @@ export const clients = pgTable.withRLS(
     name: text().notNull(),
     email: text(),
     phone: text(),
+    /** The buyer's GSTIN and GST state code: they pre-fill a quote or proposal (docs/proposals-module.md). */
+    gstin: text('gstin'),
+    stateCode: text('state_code'),
     /** Null for clients created before imports or added one by one. */
     importId: uuid('import_id'),
     customDetails: jsonb('custom_details')
@@ -324,6 +327,7 @@ export const clients = pgTable.withRLS(
     uniqueIndex('clients_tenant_phone_key')
       .on(t.tenantId, sql`regexp_replace(${t.phone}, '\\D', '', 'g')`)
       .where(sql`regexp_replace(${t.phone}, '\\D', '', 'g') <> ''`),
+    check('clients_state_code', sql`${t.stateCode} ~ '^[0-9]{2}$'`),
     check('clients_name_not_blank', sql`length(btrim(${t.name})) > 0`),
     check(
       'clients_contact_required',
@@ -396,6 +400,9 @@ export const companies = pgTable.withRLS(
     /** The person to talk to at the company; required. `phone` is this person's number. */
     contactName: text('contact_name').notNull(),
     phone: text(),
+    /** The buyer's GSTIN and GST state code: they pre-fill a quote or proposal (docs/proposals-module.md). */
+    gstin: text('gstin'),
+    stateCode: text('state_code'),
     /** Null for companies added one by one. */
     importId: uuid('import_id'),
     customDetails: jsonb('custom_details')
@@ -436,6 +443,7 @@ export const companies = pgTable.withRLS(
       .on(t.tenantId, sql`regexp_replace(${t.phone}, '\\D', '', 'g')`)
       .where(sql`regexp_replace(${t.phone}, '\\D', '', 'g') <> ''`),
     index('companies_tenant_name_idx').on(t.tenantId, sql`lower(btrim(${t.name}))`),
+    check('companies_state_code', sql`${t.stateCode} ~ '^[0-9]{2}$'`),
     check('companies_name_not_blank', sql`length(btrim(${t.name})) > 0`),
     check('companies_contact_name_not_blank', sql`length(btrim(${t.contactName})) > 0`),
     tenantIsolation(t.tenantId),
@@ -807,6 +815,12 @@ export const CRM_DEAL_LOG_ACTIONS = [
   'payment_voided',
   // A status chosen by hand (docs/crm-statuses.md), reopen included.
   'status_changed',
+  // Quotes and proposals on the deal (docs/proposals-module.md), written by the proposals trigger.
+  'proposal_created',
+  'proposal_sent',
+  'proposal_reopened',
+  'proposal_accepted',
+  'proposal_declined',
 ] as const;
 export type CrmDealLogAction = (typeof CRM_DEAL_LOG_ACTIONS)[number];
 
@@ -1646,6 +1660,188 @@ export const notificationSwitches = pgTable.withRLS(
       foreignColumns: [users.tenantId, users.id],
     }).onDelete('set null'),
     check('notification_switches_key', sql.raw(`key IN (${kindList})`)),
+    tenantIsolation(t.tenantId),
+  ],
+);
+
+/* ── Proposals & quotes (docs/proposals-module.md) ──────────────────────────── */
+
+export const PROPOSAL_KINDS = ['quote', 'proposal'] as const;
+export type ProposalKind = (typeof PROPOSAL_KINDS)[number];
+
+/** Stored statuses. A sent document past its valid-until date reads as `expired`, worked out when read. */
+export const PROPOSAL_STATUSES = ['draft', 'sent', 'accepted', 'declined'] as const;
+export type ProposalStatus = (typeof PROPOSAL_STATUSES)[number];
+
+/**
+ * A quote (a form) or a proposal (pages of blocks). The items, pages and
+ * design are one JSON document each, checked with Zod on every save
+ * (proposals/document.schema.ts), so a save is one atomic write. Editable only
+ * as a draft; sending copies everything into `proposal_versions`.
+ */
+export const proposals = pgTable.withRLS(
+  'proposals',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references((): AnyPgColumn => tenants.id, { onDelete: 'cascade' }),
+    kind: text().$type<ProposalKind>().notNull(),
+    /** INF-2026-0007: the organisation's prefix, the financial year's start, a counter. */
+    code: text().notNull(),
+    title: text().notNull(),
+    status: text().$type<ProposalStatus>().notNull().default('draft'),
+    clientId: uuid('client_id'),
+    companyId: uuid('company_id'),
+    dealId: uuid('deal_id'),
+    /** Who it's assigned to. Managers and Staff see what they created or are assigned. */
+    ownerId: uuid('owner_id').references((): AnyPgColumn => users.id, { onDelete: 'set null' }),
+    createdBy: uuid('created_by').references((): AnyPgColumn => users.id, { onDelete: 'set null' }),
+    /** The document's own copy of the customer: name, contact, email, phone, address, gstin, stateCode. */
+    buyer: jsonb().$type<Record<string, unknown>>().notNull(),
+    items: jsonb().$type<unknown[]>().notNull().default([]),
+    pages: jsonb().$type<unknown[]>().notNull().default([]),
+    design: jsonb().$type<Record<string, unknown>>().notNull().default({}),
+    notes: text(),
+    terms: text(),
+    validUntil: date('valid_until', { mode: 'string' }),
+    sealId: uuid('seal_id'),
+    signatureId: uuid('signature_id'),
+    /** Worked out from the items on every save, tax included. Recurring items count one period. */
+    valueOneOff: numeric('value_one_off', { precision: 12, scale: 2, mode: 'string' }).notNull().default('0'),
+    valueRecurring: numeric('value_recurring', { precision: 12, scale: 2, mode: 'string' }).notNull().default('0'),
+    valueTotal: numeric('value_total', { precision: 12, scale: 2, mode: 'string' }).notNull().default('0'),
+    /** Goes up on every change: a save made from an older copy is refused. */
+    revision: integer().notNull().default(1),
+    /** The last version sent; 0 = never sent. */
+    versionNo: integer('version_no').notNull().default(0),
+    sentAt: timestamptz('sent_at'),
+    decidedAt: timestamptz('decided_at'),
+    archivedAt: timestamptz('archived_at'),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('proposals_tenant_id_id_key').on(t.tenantId, t.id),
+    uniqueIndex('proposals_tenant_code_key').on(t.tenantId, t.code),
+    index('proposals_tenant_created_idx').on(t.tenantId, t.createdAt, t.id),
+    index('proposals_deal_idx').on(t.tenantId, t.dealId),
+    index('proposals_client_idx').on(t.tenantId, t.clientId),
+    index('proposals_company_idx').on(t.tenantId, t.companyId),
+    // The migration writes ON DELETE SET NULL ("deal_id"), ("client_id"),
+    // ("company_id"): the document keeps its own copy of the customer.
+    foreignKey({
+      name: 'proposals_deal_fk',
+      columns: [t.tenantId, t.dealId],
+      foreignColumns: [crmDeals.tenantId, crmDeals.id],
+    }).onDelete('set null'),
+    foreignKey({
+      name: 'proposals_client_fk',
+      columns: [t.tenantId, t.clientId],
+      foreignColumns: [clients.tenantId, clients.id],
+    }).onDelete('set null'),
+    foreignKey({
+      name: 'proposals_company_fk',
+      columns: [t.tenantId, t.companyId],
+      foreignColumns: [companies.tenantId, companies.id],
+    }).onDelete('set null'),
+    foreignKey({
+      name: 'proposals_seal_fk',
+      columns: [t.tenantId, t.sealId],
+      foreignColumns: [organisationImages.tenantId, organisationImages.id],
+    }),
+    foreignKey({
+      name: 'proposals_signature_fk',
+      columns: [t.tenantId, t.signatureId],
+      foreignColumns: [organisationImages.tenantId, organisationImages.id],
+    }),
+    check('proposals_kind', sql`${t.kind} in ('quote', 'proposal')`),
+    check('proposals_status', sql`${t.status} in ('draft', 'sent', 'accepted', 'declined')`),
+    check('proposals_title', sql`length(btrim(${t.title})) between 1 and 160`),
+    check('proposals_customer', sql`num_nonnulls(${t.clientId}, ${t.companyId}) <= 1`),
+    check('proposals_buyer', sql`length(btrim(coalesce(${t.buyer} ->> 'name', ''))) > 0`),
+    tenantIsolation(t.tenantId),
+  ],
+);
+
+/** What was sent, exactly as it was sent: never changed (the tenant role can't). */
+export const proposalVersions = pgTable.withRLS(
+  'proposal_versions',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references((): AnyPgColumn => tenants.id, { onDelete: 'cascade' }),
+    proposalId: uuid('proposal_id').notNull(),
+    versionNo: integer('version_no').notNull(),
+    snapshot: jsonb().$type<Record<string, unknown>>().notNull(),
+    createdBy: uuid('created_by').references((): AnyPgColumn => users.id, { onDelete: 'set null' }),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('proposal_versions_number_key').on(t.tenantId, t.proposalId, t.versionNo),
+    foreignKey({
+      name: 'proposal_versions_proposal_fk',
+      columns: [t.tenantId, t.proposalId],
+      foreignColumns: [proposals.tenantId, proposals.id],
+    }).onDelete('cascade'),
+    tenantIsolation(t.tenantId),
+  ],
+);
+
+export const PROPOSAL_LOG_ACTIONS = [
+  'created',
+  'duplicated',
+  'edited',
+  'sent',
+  'reopened',
+  'accepted',
+  'declined',
+  'assigned',
+  'archived',
+  'restored',
+] as const;
+export type ProposalLogAction = (typeof PROPOSAL_LOG_ACTIONS)[number];
+
+/** A document's history: who did what, and when. Autosaves by one person within an hour share one `edited` entry. */
+export const proposalLogs = pgTable.withRLS(
+  'proposal_logs',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references((): AnyPgColumn => tenants.id, { onDelete: 'cascade' }),
+    proposalId: uuid('proposal_id').notNull(),
+    action: text().$type<ProposalLogAction>().notNull(),
+    actorId: uuid('actor_id').references((): AnyPgColumn => users.id, { onDelete: 'set null' }),
+    actorName: text('actor_name'),
+    details: jsonb().$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    index('proposal_logs_proposal_idx').on(t.proposalId, t.createdAt, t.id),
+    foreignKey({
+      name: 'proposal_logs_proposal_fk',
+      columns: [t.tenantId, t.proposalId],
+      foreignColumns: [proposals.tenantId, proposals.id],
+    }).onDelete('cascade'),
+    check('proposal_logs_action', sql.raw(`action IN (${PROPOSAL_LOG_ACTIONS.map((a) => `'${a}'`).join(', ')})`)),
+    tenantIsolation(t.tenantId),
+  ],
+);
+
+/** The last number given out per financial year (`year` = the April it starts in). */
+export const proposalNumbers = pgTable.withRLS(
+  'proposal_numbers',
+  {
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references((): AnyPgColumn => tenants.id, { onDelete: 'cascade' }),
+    year: integer().notNull(),
+    value: integer().notNull(),
+  },
+  (t) => [
+    primaryKey({ name: 'proposal_numbers_pkey', columns: [t.tenantId, t.year] }),
     tenantIsolation(t.tenantId),
   ],
 );

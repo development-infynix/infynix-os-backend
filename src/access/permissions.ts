@@ -40,8 +40,11 @@ export const DEFAULT_ROLE_ACTIONS: Record<EditableRole, readonly string[]> = {
     'reports.view_staff',
     'payments.record',
     'payments.void',
+    'proposals.create',
+    'proposals.send',
+    'proposals.archive',
   ],
-  staff: ['crm.add', 'crm.delete', 'clients.add', 'clients.import', 'clients.delete', 'clients.select', 'companies.add', 'companies.import', 'companies.delete', 'companies.select', 'calendar.task', 'calendar.meeting', 'calendar.followup', 'reports.post', 'payments.record'],
+  staff: ['crm.add', 'crm.delete', 'clients.add', 'clients.import', 'clients.delete', 'clients.select', 'companies.add', 'companies.import', 'companies.delete', 'companies.select', 'calendar.task', 'calendar.meeting', 'calendar.followup', 'reports.post', 'payments.record', 'proposals.create'],
 };
 
 const textArray = (values: readonly string[]) =>
