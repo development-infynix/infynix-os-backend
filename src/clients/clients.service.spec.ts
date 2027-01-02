@@ -30,6 +30,8 @@ const actor: Actor = {
 
 const tx = {} as TenantTx;
 const client = (overrides: Partial<Client> = {}): Client => ({
+  gstin: null,
+  stateCode: null,
   id: 'c1',
   tenantId: 't1',
   name: 'Acme',
@@ -137,6 +139,8 @@ describe('ClientsService', () => {
       name: 'New name',
       email: null,
       phone: ' 123 ',
+      gstin: null,
+      stateCode: null,
     });
   });
 

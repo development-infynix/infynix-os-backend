@@ -103,6 +103,13 @@ export class OrganisationRepository {
     return { row: toRow(raw), previousKey };
   }
 
+  /** Whether a sent quote or proposal printed this logo: its file is then kept (docs/proposals-module.md §5). */
+  async logoPrinted(tx: TenantTx, key: string): Promise<boolean> {
+    const result = await tx.execute<{ used: boolean }>(sql`
+      select exists (select 1 from proposal_versions where snapshot -> 'brand' ->> 'logoKey' = ${key}) as used`);
+    return result.rows[0].used;
+  }
+
   /** The seals and signatures in use, oldest first (archived ones are left out). */
   async listImages(tx: TenantTx): Promise<OrganisationImageRow[]> {
     const result = await tx.execute<OrganisationImageRow>(sql`

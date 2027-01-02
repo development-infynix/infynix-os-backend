@@ -10,6 +10,8 @@ export interface Client {
   name: string;
   email: string | null;
   phone: string | null;
+  gstin: string | null;
+  stateCode: string | null;
   importId: string | null;
   customDetails: Record<string, unknown>;
   createdAt: Date;
@@ -21,6 +23,8 @@ export interface CreateClientData {
   name: string;
   email: string | null;
   phone: string | null;
+  gstin?: string | null;
+  stateCode?: string | null;
   importId?: string | null;
   customDetails: Record<string, unknown>;
 }
@@ -29,6 +33,8 @@ export interface UpdateClientData {
   name?: string;
   email?: string | null;
   phone?: string | null;
+  gstin?: string | null;
+  stateCode?: string | null;
   customDetails?: Record<string, unknown>;
 }
 
@@ -69,6 +75,8 @@ const clientColumns = {
   name: clients.name,
   email: clients.email,
   phone: clients.phone,
+  gstin: clients.gstin,
+  stateCode: clients.stateCode,
   importId: clients.importId,
   customDetails: clients.customDetails,
   createdAt: clients.createdAt,

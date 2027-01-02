@@ -58,6 +58,19 @@ export class CreateCompanyDto {
   @MaxLength(50)
   phone?: string;
 
+  /** Pre-fills quotes and proposals; checked with its state by the service. Blank clears it. */
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(15)
+  gstin?: string;
+
+  /** GST state code, two digits. Blank clears it. */
+  @IsOptional()
+  @Transform(trim)
+  @Matches(/^(\d{2})?$/, { message: 'Choose a state from the list.' })
+  stateCode?: string;
+
   @IsOptional()
   @IsObject()
   customDetails?: Record<string, unknown>;
@@ -100,6 +113,19 @@ export class UpdateCompanyDto {
   @IsString()
   @MaxLength(50)
   phone?: string;
+
+  /** Pre-fills quotes and proposals; checked with its state by the service. Blank clears it. */
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(15)
+  gstin?: string;
+
+  /** GST state code, two digits. Blank clears it. */
+  @IsOptional()
+  @Transform(trim)
+  @Matches(/^(\d{2})?$/, { message: 'Choose a state from the list.' })
+  stateCode?: string;
 
   @IsOptional()
   @IsObject()

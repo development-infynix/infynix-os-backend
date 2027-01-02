@@ -12,6 +12,8 @@ const actor = {
 const tx = {} as TenantTx;
 
 const company = (overrides: Partial<Company> = {}): Company => ({
+  gstin: null,
+  stateCode: null,
   id: 'co1',
   tenantId: 't1',
   name: 'Acme',

@@ -76,6 +76,7 @@ The app reaches this table only through `TenantDb.run(tenantId, …)`, which set
 |---|---|---:|
 | `clients` | Clients | 10 |
 | `crm` | CRM | 20 |
+| `proposals` | Proposals & Quotes ([proposals-module.md](proposals-module.md)) | 22 |
 | `calendar` | Calendar | 30 |
 | `payments` | Payments (was `payments-budget` "Payments & Budget" until migration `20261228113908_payments_menu`) | 40 |
 | `project-management` | Project Management (never built; hidden with `is_active = false` by migration `20270102053258_hide_project_management`) | 50 |
