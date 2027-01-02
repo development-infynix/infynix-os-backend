@@ -8,7 +8,7 @@ import { INDIAN_STATES } from '../organisation/organisation.rules.js';
 import { taxDetails } from '../organisation/tax-details.js';
 import { FILES_DISK } from '../storage/storage.options.js';
 import type { Actor } from '../tenancy/tenancy.types.js';
-import { starterCanvas, withCanvas } from './cover-canvas.js';
+import { blankCanvas, withCanvas } from './cover-canvas.js';
 import { fileKeys, type ProposalBuyer, type SaveProposal } from './document.schema.js';
 import type { CreateProposalDto, ListProposalsQuery } from './dto/proposals.dto.js';
 import { priceDocument, taxModeFor, totalFits, type DocumentTotals } from './pricing.js';
@@ -115,7 +115,7 @@ export class ProposalsService {
           buyer,
           items: [],
           pages: dto.kind === 'proposal' ? starterPages(customer.name) : [],
-          design: dto.kind === 'proposal' ? { ...DEFAULT_DESIGN, canvas: starterCanvas() } : DEFAULT_DESIGN,
+          design: dto.kind === 'proposal' ? { ...DEFAULT_DESIGN, cover: false, canvas: blankCanvas() } : DEFAULT_DESIGN,
           notes: '',
           terms: '',
           validUntil: plusDays(todayInIndia(), VALID_DAYS),

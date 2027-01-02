@@ -2,7 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
 import { gstinCheckChar } from '../organisation/organisation.rules.js';
 import { taxDetails } from '../organisation/tax-details.js';
-import { starterCanvas, withCanvas } from './cover-canvas.js';
+import { blankCanvas, withCanvas } from './cover-canvas.js';
 import { fileKeys, saveSchema } from './document.schema.js';
 import { priceDocument, taxModeFor, totalFits, type PricedItem } from './pricing.js';
 import { canMove, fallbackPrefix } from './proposal.rules.js';
@@ -90,16 +90,27 @@ describe('document rules', () => {
     expect(fileKeys({ design: { ...DEFAULT_DESIGN, coverKey: 'c' }, pages: [{ id: 'p', title: '', hidden: false, blocks: [image('a'), image('a'), image(null)] }] })).toEqual(['a', 'c']);
   });
 
-  it('accepts the starter cover, and refuses a cover it can’t draw', () => {
+  it('accepts a blank cover and a designed one, and refuses a cover it can’t draw', () => {
     const save = (canvas: unknown) => saveSchema.safeParse({ ...body, design: { ...DEFAULT_DESIGN, canvas } }).success;
-    const cover = starterCanvas();
+    const cover = withCanvas(DEFAULT_DESIGN, 'Website').canvas!;
     const [shape, , words] = cover.elements;
     expect(save(cover)).toBe(true);
-    expect(save({ ...cover, elements: [] })).toBe(true);
+    expect(save(blankCanvas())).toBe(true);
     expect(save({ ...cover, elements: [{ ...words, font: 'papyrus' }] })).toBe(false);
     expect(save({ ...cover, elements: [{ ...words, size: 2 }] })).toBe(false);
     expect(save({ ...cover, elements: [{ ...shape, color: 'url(x)' }] })).toBe(false);
     expect(save({ ...cover, elements: Array.from({ length: 61 }, () => shape) })).toBe(false);
+  });
+
+  it('takes a signature as an element, and a font on a block', () => {
+    const block = { id: 'b', type: 'signature', hidden: false, font: 'lora', data: {} };
+    const page = { id: 'p', title: '', hidden: false, blocks: [block] };
+    const sign = { ...withCanvas(DEFAULT_DESIGN, 'Website').canvas!.elements[1], source: 'signature' };
+    const design = { ...DEFAULT_DESIGN, canvas: { ...blankCanvas(), elements: [sign] } };
+    const parsed = saveSchema.parse({ ...body, pages: [page], design });
+    expect(parsed.pages[0].blocks[0]).toEqual(block);
+    expect(parsed.design.canvas!.elements[0]).toMatchObject({ source: 'signature' });
+    expect(saveSchema.safeParse({ ...body, pages: [{ ...page, blocks: [{ ...block, font: 'papyrus' }] }] }).success).toBe(false);
   });
 
   it('opens an older cover as elements, keeping its words and image, and leaves a canvas alone', () => {
