@@ -14,7 +14,7 @@ Infynix OS is a multi-tenant SaaS with a simple shape:
 1. A business signs up on the public sign-up page. That creates **one company (tenant) and its owner account**.
 2. Inside the app the owner **adds employees** in **Admin › System** (route `/admin/users`) by setting their name, email, password and role.
 3. **Each person belongs to exactly one company** (`users.tenant_id`, `users.role`). Everyone signs in on the same page with their email. The company comes from who signed in, so URLs are plain (`/`, `/members`).
-4. **The owner decides which menus everyone else sees.** Each menu (Clients, Pipeline, Calendar, Payments, Project Management, Invoices, Media) is an access item, granted per person in **Admin › System**. See §9.
+4. **The owner decides which menus everyone else sees.** Each menu (Clients, Pipeline, Calendar, Payments, Invoices, Media) is an access item, granted per person in **Admin › System**. See §9.
 
 | Table | What | Isolation |
 |---|---|---|
@@ -223,7 +223,7 @@ Access is a **catalogue plus grants**, not a per-company copy of the menu tree.
   | `crm` | CRM | 20 |
   | `calendar` | Calendar | 30 |
   | `payments` | Payments (was `payments-budget` "Payments & Budget" until migration `20261228113908_payments_menu`) | 40 |
-  | `project-management` | Project Management | 50 |
+  | `project-management` | Project Management (never built; hidden with `is_active = false` by migration `20270102053258_hide_project_management`) | 50 |
   | `invoices` | Invoices | 60 |
   | `media` | Media | 70 |
 

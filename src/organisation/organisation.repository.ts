@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
+import type { OrganisationImageKind } from '../db/schema.js';
 import type { TenantTx } from '../db/tenant-db.js';
 
 export interface OrganisationLogo {
@@ -38,6 +39,22 @@ const toRow = ({ logoKey, logoName, logoSize, logoContentType, ...rest }: Raw): 
   ...rest,
   logo: logoKey ? { key: logoKey, name: logoName!, size: logoSize!, contentType: logoContentType! } : null,
 });
+
+/** A seal or signature in use (§4a). */
+export interface OrganisationImageRow {
+  id: string;
+  kind: OrganisationImageKind;
+  title: string;
+  key: string;
+  name: string;
+  size: number;
+  contentType: string;
+  createdAt: string;
+}
+
+const imageColumns = sql`
+  id, kind, title, file_key as key, file_name as name, file_size as size, content_type as "contentType",
+  to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "createdAt"`;
 
 /** The company's organisation_settings row: one per company, created on first save. */
 @Injectable()
@@ -84,5 +101,59 @@ export class OrganisationRepository {
       select ${columns}, (select logo_key from old) as "previousKey" from saved`);
     const { previousKey, ...raw } = result.rows[0];
     return { row: toRow(raw), previousKey };
+  }
+
+  /** The seals and signatures in use, oldest first (archived ones are left out). */
+  async listImages(tx: TenantTx): Promise<OrganisationImageRow[]> {
+    const result = await tx.execute<OrganisationImageRow>(sql`
+      select ${imageColumns} from organisation_images
+       where archived_at is null
+       order by kind, created_at, id`);
+    return result.rows;
+  }
+
+  /**
+   * Adds a seal or signature unless the company already has `max` of that
+   * kind in use: null when full. A clashing title fails on the unique index.
+   */
+  async addImage(
+    tx: TenantTx,
+    data: {
+      tenantId: string;
+      userId: string;
+      kind: OrganisationImageKind;
+      title: string;
+      key: string;
+      name: string;
+      size: number;
+      contentType: string;
+      max: number;
+    },
+  ): Promise<OrganisationImageRow | null> {
+    const result = await tx.execute<OrganisationImageRow>(sql`
+      insert into organisation_images (tenant_id, kind, title, file_key, file_name, file_size, content_type, created_by)
+      select ${data.tenantId}::uuid, ${data.kind}, ${data.title}, ${data.key}, ${data.name}, ${data.size}::int,
+             ${data.contentType}, ${data.userId}::uuid
+       where (select count(*) from organisation_images where kind = ${data.kind} and archived_at is null) < ${data.max}
+      returning ${imageColumns}`);
+    return result.rows[0] ?? null;
+  }
+
+  /** Renames one in use; false when there's no such image. */
+  async renameImage(tx: TenantTx, id: string, title: string): Promise<boolean> {
+    const result = await tx.execute<{ id: string }>(sql`
+      update organisation_images set title = ${title}, updated_at = now()
+       where id = ${id}::uuid and archived_at is null
+      returning id`);
+    return result.rows.length > 0;
+  }
+
+  /** Archives one in use (its file stays for documents that printed it); false when there's no such image. */
+  async archiveImage(tx: TenantTx, id: string): Promise<boolean> {
+    const result = await tx.execute<{ id: string }>(sql`
+      update organisation_images set archived_at = now(), updated_at = now()
+       where id = ${id}::uuid and archived_at is null
+      returning id`);
+    return result.rows.length > 0;
   }
 }

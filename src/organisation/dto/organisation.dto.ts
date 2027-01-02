@@ -1,4 +1,5 @@
-import { IsOptional, IsString, Length, MaxLength, ValidateIf } from 'class-validator';
+import { IsIn, IsOptional, IsString, Length, MaxLength, ValidateIf } from 'class-validator';
+import { ORGANISATION_IMAGE_KINDS, type OrganisationImageKind } from '../../db/schema.js';
 
 /**
  * The whole profile, sent by Save. Empty or null clears an optional field.
@@ -37,4 +38,21 @@ export class UpdateOrganisationDto {
   @IsString()
   @Length(2, 2)
   stateCode!: string;
+}
+
+/** The query of an upload: what the image is and what it's called (§4a). */
+export class OrganisationImageQueryDto {
+  @IsIn(ORGANISATION_IMAGE_KINDS)
+  kind!: OrganisationImageKind;
+
+  @IsString()
+  @Length(1, 80, { message: 'Give it a title (at most 80 characters).' })
+  title!: string;
+}
+
+/** Renaming a seal or signature. */
+export class RenameOrganisationImageDto {
+  @IsString()
+  @Length(1, 80, { message: 'Give it a title (at most 80 characters).' })
+  title!: string;
 }

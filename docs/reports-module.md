@@ -140,7 +140,7 @@ Tested against the real database in `test/reports.e2e-spec.ts` (8 cases, includi
 
 ## Not in this version
 
-- Missing-report reminders and remark notifications (needs a notifications module).
+- Missing-report reminders ([notification-plan.md](notification-plan.md), Phase 3). Remarks already notify the author.
 - A cleanup job for uploads that were never attached.
 - "Next" (plan for tomorrow) and "Blockers" fields, seen in other daily-report tools.
 

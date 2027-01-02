@@ -4,6 +4,78 @@
 > `agency_os` proposals slice into infynix-os: one company per tenant, Postgres RLS
 > through `TenantDb`, roles owner / manager / staff, menu grants, and the frontend
 > design system in `frontend/DESIGN.md`.
+>
+> **Updated 30 Dec 2026 after discussion.** §0 records what's agreed so far and what's
+> still open; it overrides the sections below wherever they differ.
+
+## 0. Agreed so far (30 Dec 2026)
+
+### Main features (v1)
+1. **List** — all proposals and quotes in one place; search, status filters, total value.
+2. **Quote builder** — a form: customer, line items (qty, rate, discount, GST), notes,
+   terms, valid until.
+3. **Proposal builder** — A4 pages made of blocks (cover, text, scope, timeline, pricing,
+   bank details, images).
+4. **Pricing & GST** — line items with automatic totals; CGST/SGST or IGST from the
+   customer's state; one-off and recurring amounts.
+5. **Branding** — logo, address, GSTIN, plus a seal and signature picked from Organisation.
+6. **Numbering** — an automatic number for each document from the organisation's prefix.
+7. **Status tracking** — Draft → Sent → Accepted / Declined / Expired.
+8. **Print / PDF** — a clean A4 layout to print or save.
+9. **Pipeline link** — attach it to a deal; the deal shows its quotes.
+10. **History** — who created, edited, sent or accepted it, and when.
+11. **Permissions** — who can see, create and send, per role.
+
+### Later
+- Internal approval;
+- a private link for the client, with view tracking;
+- online acceptance with a signature;
+- templates and a price book;
+- converting it to an invoice or a payment rule.
+
+### Editing style
+- **Quote = a form.** It prints one fixed, branded A4 layout. No editor.
+- **Proposal = a block builder.** Blocks are stacked top to bottom on A4 pages: add, reorder,
+  edit, hide. **No free-drag canvas:** the `layoutMode: free` below is dropped.
+- Pricing blocks in a proposal show the same kind of line items a quote has.
+
+### Mobile (as good as the other screens)
+- The list is a table on desktop and cards on mobile, like other modules.
+- The quote form uses ordinary fields; line items become cards on mobile.
+- The proposal editor on mobile is a list of block cards. Tap one to edit it in a
+  full-screen sheet; reorder and "+ Add block" work there too.
+- On desktop the editor sits on the left with a live preview on the right; on mobile they
+  are two tabs, Edit and Preview.
+- The preview scales the A4 page to the screen width: no pinch-zoom, no sideways scroll.
+
+### Seals and signatures
+- They come only from **Organisation settings** (built 30 Dec 2026,
+  [organisation-module.md](organisation-module.md) §4a). There are several of each, each
+  with a title.
+- A quote or proposal stores the chosen `organisation_images` id(s). It never takes its own
+  upload.
+- Removing an image there archives it, so a document that printed it still shows it.
+- The **client's** acceptance signature is separate, and comes later.
+
+### Still open (to discuss)
+- **Won.** Our rule (crm-statuses.md) is that Won is set by hand only. Should acceptance
+  only log in the deal's history? And a client's acceptance must never be blocked by an
+  open follow-up.
+- **Money format.** Payments uses `numeric(12,2)` rupees; §2.4 below uses integer paise.
+  Pick one for the whole app.
+- **Visibility.** Should Managers and Staff see only the proposals they own or are assigned,
+  with the Owner seeing all, as in other modules?
+- **Approval.** "Nobody approves their own work" leaves the Owner of a one-person company
+  stuck. Needs an exception (approval is "Later" anyway).
+- **Number format.** `INF-0007` (Organisation's example) or `INF-2026-0007` (§2.3). Both
+  should use one style, shared with invoices and receipts.
+- **Currency.** INR only for v1? §2.4 lists AED/USD/GBP/EUR/SAR.
+- **The buyer's GSTIN and state.** Clients and Companies don't store them. Ask on the quote,
+  or add them to those records?
+- **Block validation.** zod exists only in the frontend; the backend uses class-validator.
+- **Agency OS source.** It isn't on this machine. Rebuild from this doc, or give its
+  location to port `pricing.ts`, the block schema and the tests.
+- **Rate limiting.** The app has none yet; it's needed before any public link (Later).
 
 ## 1. What it does
 
@@ -33,7 +105,8 @@ in April.
    step before the next so visible lines add up to the visible total. Currency defaults to
    `INR`; tax mode comes from `organisationSettings.gstin`/`stateCode` (CGST/SGST/IGST can
    follow in phase 2). `formatMoney` must support INR plus AED/USD/GBP/EUR/SAR.
-5. **Assets are keys, not URLs.** Store logo/cover/signature file keys in the snapshot;
+5. **Assets are keys, not URLs.** Store logo/cover file keys and the chosen seal/signature
+   `organisation_images` ids in the snapshot;
    resolve 15-minute signed links at render time, as `OrganisationService` does. Agency OS
    stores URLs, which expire or go stale.
 6. **Acceptance has limited side effects in v1.** Record the signature, set `ACCEPTED`,
@@ -83,8 +156,8 @@ Constraints: unique `(tenant_id, code)`; composite FKs to `(tenants.id, clients.
 `(tenant_id, client_id)`, `(tenant_id, deal_id)`; check for accent hex, kind and status.
 
 ### `proposal_pages`
-`tenantId`, `proposalId`, `presetKey?`, `title`, `position`, `visible`, `layoutMode`
-(`flow | free`), `blocks jsonb`, timestamps. Composite FK to proposals.
+`tenantId`, `proposalId`, `presetKey?`, `title`, `position`, `visible`, `blocks jsonb`,
+timestamps. Composite FK to proposals. (No `layoutMode`: blocks always stack, §0.)
 
 ### `proposal_line_items`
 `tenantId`, `proposalId`, `priceItemId?`, `name`, `description`, `groupLabel`,
@@ -147,8 +220,7 @@ warnings in the editor, not just at export.
 
 ### Blocks and autosave
 Pages are saved whole; every write is validated with the block zod union (a rejected save
-is recoverable, corrupt JSON is not). `layoutMode` is saved with the blocks on the same
-row. Editor autosaves dirty pages after ~700 ms, keeps bounded undo/redo (30 steps), and
+is recoverable, corrupt JSON is not). Editor autosaves dirty pages after ~700 ms, keeps bounded undo/redo (30 steps), and
 blocks print while any A4 page overflows.
 
 ### Approval
@@ -226,7 +298,8 @@ src/proposals/
 - `src/proposals/pages/ProposalsPage.tsx` — list with status chips, filters, value column;
   Kanban view later.
 - `src/proposals/pages/ProposalEditorPage.tsx` — Content / Pricing / Design tabs, local
-  snapshot, debounced save, undo/redo, overflow guard.
+  snapshot, debounced save, undo/redo, overflow guard. Mobile layout as in §0.
+- `src/proposals/pages/QuoteFormPage.tsx` — the quote form (§0); no block editor.
 - `src/proposals/components/` — `ProposalDocument` (pure renderer), block editor/registry,
   `PricingPanel`, `DesignPanel`, `ShareLinkDialog`, `ApprovalDialog`, `AcceptanceForm`.
 - `src/proposals/blocks/` — port schema/registry/presets/render from Agency OS. Start with
@@ -241,7 +314,8 @@ src/proposals/
   pre-fill from the chosen record. Use the existing selection dialogs.
 - **CRM** — a proposal may reference a deal. Acceptance moves that deal to `won`; no
   separate `leadStage` as Agency OS has.
-- **Organisation** — name, logo, docPrefix, GSTIN/state feed the cover and tax line.
+- **Organisation** — name, logo, docPrefix, GSTIN/state feed the cover and tax line;
+  seals and signatures are picked from `organisation_images` (§0).
 - **Payments** — deposit fields and accepted proposals can seed payment rules later.
 - **Invoices / Projects / Media** — placeholders; no writes in v1.
 
@@ -252,6 +326,9 @@ proposal analytics dashboard beyond raw dwell, webhooks/notifications, e-signatu
 certificate PDF, price book packages, and automatic invoice/project creation.
 
 ## 12. Build order
+
+> To be redone once §0's open points are settled: v1 is the "Main features" list in §0;
+> steps 3–5 below are mostly "Later".
 
 1. Schema, migration, access items, module skeleton, list/create/detail.
 2. Block union + presets, snapshot builder, editor autosave, pricing and group audit.

@@ -1,12 +1,14 @@
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectDisk, StorageDisk, type StoredUpload } from '@nestjs/storage';
-import { TenantDb } from '../db/tenant-db.js';
+import { isUniqueViolation } from '../db/errors.js';
+import type { OrganisationImageKind } from '../db/schema.js';
+import { TenantDb, type TenantTx } from '../db/tenant-db.js';
 import { FILES_DISK } from '../storage/storage.options.js';
 import { TenantsRepository } from '../tenancy/tenants.repository.js';
 import type { Actor } from '../tenancy/tenancy.types.js';
 import type { UpdateOrganisationDto } from './dto/organisation.dto.js';
-import { OrganisationRepository, type OrganisationRow } from './organisation.repository.js';
-import { SVG } from './organisation-files.js';
+import { OrganisationRepository, type OrganisationImageRow, type OrganisationRow } from './organisation.repository.js';
+import { MAX_ORGANISATION_IMAGES_PER_KIND, SVG } from './organisation-files.js';
 import { DEFAULT_STATE_CODE, gstinProblem, INDIAN_STATES, PIN_CODE, prefixProblem, svgProblem } from './organisation.rules.js';
 
 const LOGO_LINK_TTL = '15m';
@@ -22,8 +24,25 @@ export interface PublicOrganisation {
   stateCode: string;
   stateName: string;
   logo: { url: string; name: string; size: number; contentType: string } | null;
+  /** Seals in use, oldest first: the one source other modules take them from (§4a). */
+  seals: PublicOrganisationImage[];
+  /** Authorised signatures in use, oldest first. */
+  signatures: PublicOrganisationImage[];
   updatedAt: string | null;
 }
+
+/** A seal or signature as the API returns it: its file as a short-lived signed link. */
+export interface PublicOrganisationImage {
+  id: string;
+  title: string;
+  url: string;
+  name: string;
+  size: number;
+  contentType: string;
+  createdAt: string;
+}
+
+const KIND_NOUN: Record<OrganisationImageKind, string> = { seal: 'seal', signature: 'signature' };
 
 const blankToNull = (value: string | null | undefined) => {
   const trimmed = value?.trim();
@@ -46,8 +65,92 @@ export class OrganisationService {
   ) {}
 
   async get(actor: Actor): Promise<PublicOrganisation> {
-    const row = await this.tenantDb.run(actor.tenant.id, (tx) => this.organisation.find(tx));
-    return this.toPublic(actor.tenant.name, row);
+    const { row, images } = await this.tenantDb.run(actor.tenant.id, (tx) => this.read(tx));
+    return this.toPublic(actor.tenant.name, row, images);
+  }
+
+  /** Adds a seal or signature from the file just uploaded (§4a). */
+  async addImage(
+    actor: Actor,
+    file: StoredUpload,
+    kind: OrganisationImageKind,
+    titleInput: string,
+    name: string,
+  ): Promise<PublicOrganisation> {
+    const title = titleInput.trim();
+    const refuse = (error: Error): never => {
+      this.deleteStoredFile(file.key);
+      throw error;
+    };
+    if (!title) refuse(new BadRequestException('Give it a title.'));
+    if (file.contentType === SVG) {
+      const problem = svgProblem(await this.files.getText(file.key));
+      if (problem) refuse(new BadRequestException(problem));
+    }
+    let result: { row: OrganisationRow | null; images: OrganisationImageRow[]; added: OrganisationImageRow | null };
+    try {
+      result = await this.tenantDb.run(actor.tenant.id, async (tx) => {
+        const added = await this.organisation.addImage(tx, {
+          tenantId: actor.tenant.id,
+          userId: actor.user.id,
+          kind,
+          title,
+          key: file.key,
+          name,
+          size: file.size,
+          contentType: file.contentType,
+          max: MAX_ORGANISATION_IMAGES_PER_KIND,
+        });
+        return { ...(await this.read(tx)), added };
+      });
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        refuse(new ConflictException(`There's already a ${KIND_NOUN[kind]} called “${title}”. Use another title.`));
+      }
+      // The insert didn't happen: the uploaded file isn't kept.
+      return refuse(error as Error);
+    }
+    if (!result.added) {
+      refuse(
+        new BadRequestException(
+          `You can keep up to ${MAX_ORGANISATION_IMAGES_PER_KIND} ${KIND_NOUN[kind]}s. Remove one first.`,
+        ),
+      );
+    }
+    return this.toPublic(actor.tenant.name, result.row, result.images);
+  }
+
+  async renameImage(actor: Actor, id: string, titleInput: string): Promise<PublicOrganisation> {
+    const title = titleInput.trim();
+    if (!title) throw new BadRequestException('Give it a title.');
+    try {
+      const { row, images, found } = await this.tenantDb.run(actor.tenant.id, async (tx) => {
+        const found = await this.organisation.renameImage(tx, id, title);
+        return { ...(await this.read(tx)), found };
+      });
+      if (!found) throw new NotFoundException('That seal or signature no longer exists.');
+      return this.toPublic(actor.tenant.name, row, images);
+    } catch (error) {
+      if (isUniqueViolation(error)) throw new ConflictException(`Another one is already called “${title}”.`);
+      throw error;
+    }
+  }
+
+  /** Removes it from the lists. The file stays: documents that printed it still show it. */
+  async archiveImage(actor: Actor, id: string): Promise<PublicOrganisation> {
+    const { row, images, found } = await this.tenantDb.run(actor.tenant.id, async (tx) => {
+      const found = await this.organisation.archiveImage(tx, id);
+      return { ...(await this.read(tx)), found };
+    });
+    if (!found) throw new NotFoundException('That seal or signature no longer exists.');
+    return this.toPublic(actor.tenant.name, row, images);
+  }
+
+  /** The profile row and the images in use. */
+  private async read(tx: TenantTx): Promise<{ row: OrganisationRow | null; images: OrganisationImageRow[] }> {
+    const row = await this.organisation.find(tx);
+    const images = await this.organisation.listImages(tx);
+    return { row, images };
   }
 
   async update(actor: Actor, dto: UpdateOrganisationDto): Promise<PublicOrganisation> {
@@ -70,18 +173,19 @@ export class OrganisationService {
       throw new BadRequestException('A PIN code is 6 digits, like 682001.');
     }
 
-    const row = await this.tenantDb.run(actor.tenant.id, (tx) =>
-      this.organisation.save(tx, actor.tenant.id, actor.user.id, {
+    const { row, images } = await this.tenantDb.run(actor.tenant.id, async (tx) => ({
+      row: await this.organisation.save(tx, actor.tenant.id, actor.user.id, {
         gstin,
         docPrefix,
         address: blankToNull(dto.address),
         pinCode,
         stateCode,
       }),
-    );
+      images: await this.organisation.listImages(tx),
+    }));
     // The name is the company's own (tenants.name), saved on the owner connection.
     if (name !== actor.tenant.name) await this.tenants.rename(actor.tenant.id, name);
-    return this.toPublic(name, row);
+    return this.toPublic(name, row, images);
   }
 
   /** Replaces the logo with the file just uploaded, then deletes the old one. */
@@ -94,27 +198,33 @@ export class OrganisationService {
         throw new BadRequestException(problem);
       }
     }
-    const { row, previousKey } = await this.tenantDb.run(actor.tenant.id, (tx) =>
-      this.organisation.setLogo(tx, actor.tenant.id, actor.user.id, {
+    const { row, previousKey, images } = await this.tenantDb.run(actor.tenant.id, async (tx) => ({
+      ...(await this.organisation.setLogo(tx, actor.tenant.id, actor.user.id, {
         key: file.key,
         name,
         size: file.size,
         contentType: file.contentType,
-      }),
-    );
+      })),
+      images: await this.organisation.listImages(tx),
+    }));
     if (previousKey && previousKey !== file.key) this.deleteStoredFile(previousKey);
-    return this.toPublic(actor.tenant.name, row);
+    return this.toPublic(actor.tenant.name, row, images);
   }
 
   async removeLogo(actor: Actor): Promise<PublicOrganisation> {
-    const { row, previousKey } = await this.tenantDb.run(actor.tenant.id, (tx) =>
-      this.organisation.setLogo(tx, actor.tenant.id, actor.user.id, null),
-    );
+    const { row, previousKey, images } = await this.tenantDb.run(actor.tenant.id, async (tx) => ({
+      ...(await this.organisation.setLogo(tx, actor.tenant.id, actor.user.id, null)),
+      images: await this.organisation.listImages(tx),
+    }));
     if (previousKey) this.deleteStoredFile(previousKey);
-    return this.toPublic(actor.tenant.name, row);
+    return this.toPublic(actor.tenant.name, row, images);
   }
 
-  private async toPublic(name: string, row: OrganisationRow | null): Promise<PublicOrganisation> {
+  private async toPublic(
+    name: string,
+    row: OrganisationRow | null,
+    images: OrganisationImageRow[],
+  ): Promise<PublicOrganisation> {
     const stateCode = row?.stateCode ?? DEFAULT_STATE_CODE;
     const logo = row?.logo
       ? {
@@ -133,7 +243,21 @@ export class OrganisationService {
       stateCode,
       stateName: INDIAN_STATES[stateCode] ?? stateCode,
       logo,
+      seals: await Promise.all(images.filter((i) => i.kind === 'seal').map((i) => this.publicImage(i))),
+      signatures: await Promise.all(images.filter((i) => i.kind === 'signature').map((i) => this.publicImage(i))),
       updatedAt: row?.updatedAt ?? null,
+    };
+  }
+
+  private async publicImage(image: OrganisationImageRow): Promise<PublicOrganisationImage> {
+    return {
+      id: image.id,
+      title: image.title,
+      url: await this.files.signedUrl(image.key, { expiresIn: LOGO_LINK_TTL, filename: image.name }),
+      name: image.name,
+      size: image.size,
+      contentType: image.contentType,
+      createdAt: image.createdAt,
     };
   }
 

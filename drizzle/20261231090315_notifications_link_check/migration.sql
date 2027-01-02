@@ -1,0 +1,1 @@
+ALTER TABLE "notifications" DROP CONSTRAINT "notifications_link", ADD CONSTRAINT "notifications_link" CHECK ("link" like '/%' and "link" not like '//%');

@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { sql, type SQL } from 'drizzle-orm';
+import { insertNotices } from '../notifications/notifications.sql.js';
 import type { TenantTx } from '../db/tenant-db.js';
 
 /** The company's zone when it hasn't saved Reports settings yet. */
@@ -343,7 +344,7 @@ export class ReportsRepository {
     return result.rows[0] ? toView(result.rows[0]) : null;
   }
 
-  /** Sets the remarks and logs it when they actually change, in one statement. */
+  /** Sets the remarks; when they actually change, logs it and tells the author, in one statement. */
   async updateRemarks(
     tx: TenantTx,
     id: string,
@@ -367,7 +368,19 @@ export class ReportsRepository {
                case when r.remarks is null then '{}'::jsonb else jsonb_build_object('remarks', r.remarks) end
           from r, old
          where old.remarks is distinct from r.remarks
-      )
+        returning id
+      ),
+      notified as (${insertNotices({
+        actorId,
+        entityType: 'report',
+        rows: sql`
+          select r.created_by as user_id, 'reports.remarked' as kind, 'New remark on your report' as title,
+                 to_char(r.report_date, 'FMDD Mon') || ' · ' || r.remarks as body,
+                 '/reports?date=' || r.report_date as link,
+                 r.tenant_id, r.id as entity_id, 'report-log:' || logged.id as dedupe_key
+            from r, logged
+           where r.remarks is not null`,
+      })})
       select ${reportColumns} from r ${reportJoins}`);
     return result.rows[0] ? toView(result.rows[0]) : null;
   }

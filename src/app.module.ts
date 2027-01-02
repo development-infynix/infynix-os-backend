@@ -17,6 +17,7 @@ import { pgPoolConfig } from './db/pg-config.js';
 import { RequestContextInterceptor } from './db/request-context.interceptor.js';
 import { HealthController } from './health/health.controller.js';
 import { MembersModule } from './members/members.module.js';
+import { NotificationsModule } from './notifications/notifications.module.js';
 import { ReportsModule } from './reports/reports.module.js';
 import { OrganisationModule } from './organisation/organisation.module.js';
 import { PaymentsModule } from './payments/payments.module.js';
@@ -72,6 +73,7 @@ import { UsersModule } from './users/users.module.js';
     CompaniesModule,
     CrmModule,
     PaymentsModule,
+    NotificationsModule,
     AuthModule,
   ],
   controllers: [HealthController],
