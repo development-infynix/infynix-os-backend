@@ -26,14 +26,8 @@ const canvas = (elements: CoverElement[]): CoverCanvas => ({
   elements,
 });
 
-/** A new proposal's cover: the logo, a small line and the title on a colour panel. All of it can be changed or deleted. */
-export const starterCanvas = (): CoverCanvas =>
-  canvas([
-    panel(32),
-    logo(),
-    text(16, 50, 178, { text: 'Proposal', size: 14, bold: true }),
-    text(16, 60, 178, { field: 'title', size: 40, bold: true, lineHeight: 1.1, spacing: -0.02 }),
-  ]);
+/** What a new proposal has until someone presses Create cover: nothing. */
+export const blankCanvas = (): CoverCanvas => canvas([]);
 
 /** The fixed cover that came before the canvas, as elements: where its words, colour and image were. */
 function classicCanvas(design: ProposalDesign, title: string): CoverCanvas {

@@ -96,6 +96,13 @@ describe('Proposals & quotes', { timeout: 30_000 }, () => {
     expect((await quote()).code).toBe(`INF-${year}-10000`);
   });
 
+  it('starts a proposal with no cover, only a blank one to create', async () => {
+    const { id } = await service.create(owner, { kind: 'proposal', clientId });
+    const { design } = (await service.get(owner, id)).document;
+    expect(design.cover).toBe(false);
+    expect(design.canvas).toMatchObject({ elements: [], background: { color: '#ffffff', key: null } });
+  });
+
   it('copies the customer, and charges IGST to another state', async () => {
     const doc = await quote();
     expect(doc.document.buyer).toMatchObject({ name: 'Asha', stateCode: '29' });

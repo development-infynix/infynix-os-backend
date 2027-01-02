@@ -46,13 +46,16 @@ const pair = z.object({ title: text(200), desc: text(1000) });
 const pairs = z.array(pair).max(24);
 const fileKey = z.string().max(300).nullable();
 
+const fontKey = z.enum(['figtree', 'montserrat', 'space-grotesk', 'oswald', 'playfair', 'lora', 'cormorant', 'caveat']);
+
 /** One type's fields; `data` keeps its shape so the editor and renderer stay simple. */
 const block = <T extends string, S extends z.ZodRawShape>(type: T, data: S) =>
   z.object({
     id,
     type: z.literal(type),
     hidden: z.boolean().default(false),
-    /** Its text size, in percent, and alignment; absent = as designed. */
+    /** Its font, text size in percent, and alignment; absent = as designed. */
+    font: fontKey.optional(),
     scale: z.number().int().min(60).max(200).optional(),
     align: z.enum(['left', 'center', 'right']).optional(),
     data: z.object(data),
@@ -72,6 +75,8 @@ export const blockSchema = z.discriminatedUnion('type', [
   block('image', { key: fileKey, caption: text(300), heightMm: z.number().int().min(20).max(240), fit: z.enum(['cover', 'contain']) }),
   block('divider', { spacingMm: z.number().int().min(0).max(40), line: z.boolean() }),
   block('closingStatement', { line1: text(300), line2: text(300) }),
+  /** The document's signature and seal. With one of these, the closing block no longer shows them. */
+  block('signature', {}),
 ]);
 export type ProposalBlock = z.infer<typeof blockSchema>;
 
@@ -86,7 +91,6 @@ export type ProposalPage = z.infer<typeof pageSchema>;
 const hex = z.string().regex(/^#[0-9a-f]{6}$/i);
 /** A colour, or the document's accent, or what reads best on the accent. */
 const colour = z.union([z.enum(['accent', 'onAccent']), hex]);
-const fontKey = z.enum(['figtree', 'montserrat', 'space-grotesk', 'oswald', 'playfair', 'lora', 'cormorant', 'caveat']);
 
 /** Where an element is on the page, in mm from its top left. */
 const placed = {
@@ -122,8 +126,8 @@ export const coverElementSchema = z.discriminatedUnion('type', [
   z.object({
     ...placed,
     type: z.literal('image'),
-    /** `logo` is always the company's current logo. */
-    source: z.enum(['logo', 'media']),
+    /** `logo` is the company's current one; `signature` and `seal` are the ones chosen for this document. Only `media` has a key. */
+    source: z.enum(['logo', 'media', 'signature', 'seal']),
     key: fileKey,
     fit: z.enum(['cover', 'contain']),
     radius: z.number().min(0).max(150),
@@ -149,7 +153,7 @@ export type CoverCanvas = z.infer<typeof canvasSchema>;
 
 export const designSchema = z.object({
   accent: hex.default('#017c5f'),
-  /** The Content pages' font. */
+  /** The Content pages' font, for blocks without their own. */
   font: fontKey.optional(),
   /** A cover page before the others, with the title and the customer. */
   cover: z.boolean().default(true),

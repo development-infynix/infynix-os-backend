@@ -17,9 +17,10 @@ Asked for by the owner:
 | D5 | This builds only Media's base. The full Media module comes after Proposals & Quotes. |
 | D6 | Who sees which images is decided **later**. Until then everyone who can create documents sees them all. The rule lives in one function, `visibleTo` in `src/media/media.repository.ts`. |
 | D7 | **Proposals first.** Images on quotes are discussed later; the Quotes folder exists but nothing uploads to it yet. |
-| D9 | **Everything on the cover is a block**, including what a new proposal starts with: a small heading, the title, the logo and a colour panel. Any of it can be restyled or deleted, and **Clear all** starts from scratch. |
+| D9 | **A new proposal has no cover.** **Create cover** adds a blank white page, listed as **Cover**; opening it (or clicking the page) changes its background colour only, or deletes it. Everything else on the cover is a block (images too). Changed 2 Jan 2027: it used to start with a logo, title and colour panel. |
 | D10 | **Images are only uploaded in the Media tab.** An empty image block shows a **+** that opens it. |
 | D8 | The studio keeps its current layout and follows `frontend/DESIGN.md`. |
+| D11 | **The design tabs hold only what's on the page.** Font, size and alignment belong to each text (cover blocks and Content blocks, `block.font`). Signature and Seal are blocks on the cover, and **Signature** is a Content block; each picks from Organisation, one of each per document. Title, customer, GST state, valid until and accent colour are in **More › Details and history**. |
 
 ## 1. Cover and Content
 
@@ -63,7 +64,7 @@ block never changes the document.
 - **Right-click** a block for its size, colour, bold, italic, alignment, order, lock, hide, duplicate and delete.
   The Cover tab lists the blocks front to back, each opening all its settings, so a mouse is never required.
 - On the Cover tab only the cover is shown; the other pages come back with Content.
-- **Phones:** the studio is off, as in Pipeline (`DesktopOnly`). Sent proposals, the list and quotes still open.
+- **Phones:** all of Proposals & Quotes is off, as in Pipeline (`DesktopOnly` in the section's route).
 - The starting colour panel is locked, so dragging the words on it doesn't move it.
 
 ### Fonts
